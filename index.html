@@ -2260,7 +2260,7 @@ setInterval(() => {
 }, REFRESH_MS);
 
 // ── 미국 일정 띠: 종가베팅은 오늘 종가에 사서 다음 거래일 아침까지 들고 가므로, 그 사이(오늘 15시 ~ 다음 거래일 09시)에
-//    나오는 미국 발표를 '오늘 밤'으로 크게, 7일 안의 나머지는 작게 보여 준다. 시간은 서버가 한국 시간으로 바꿔 준다.
+//    나오는 미국 발표를 '오늘 밤'으로 크게, 30일 안의 나머지는 작게 보여 준다. 시간은 서버가 한국 시간으로 바꿔 준다.
 const UE_DAYS = ["일", "월", "화", "수", "목", "금", "토"];
 // D-n 셈에서 빼는 국내 휴장일(확실한 것만. 설·추석 등은 해마다 추가)
 const UE_KR_HOLIDAYS = new Set(["2026-12-25", "2026-12-31", "2027-01-01", "2027-03-01"]);
@@ -2280,7 +2280,7 @@ async function loadUsEvents() {
     while (base.getDay() === 0 || base.getDay() === 6) base.setDate(base.getDate() - 1);
     const end = new Date(base.getFullYear(), base.getMonth(), base.getDate(), 9, 0);
     do { end.setDate(end.getDate() + 1); } while (end.getDay() === 0 || end.getDay() === 6);
-    const weekEnd = new Date(now.getTime() + 7 * 86400000);
+    const weekEnd = new Date(now.getTime() + 30 * 86400000);
     const night = [], week = [];
     for (const e of data.events || []) {
       const t = ueParse(e.kst);
@@ -2305,11 +2305,11 @@ async function loadUsEvents() {
       const badge = done ? `<span class="ue-d done">발표됨</span>` : `<span class="ue-d${n === 0 ? " d0" : ""}">${n === 0 ? "D-day" : "D-" + n}</span>`;
       return `<div class="ue-item${e.imp >= 2 ? " ue-big" : ""}${done ? " ue-done" : ""}" title="${ueEsc(e.et)}">${badge}<span class="ue-when">${ueFmt(e.t)}</span><span class="ue-title">${ueEsc(e.title)}</span></div>`;
     };
-    document.getElementById("usEventsHead").textContent = night.length ? `🔴 미국 일정 · ${label} 발표 있음` : "📅 미국 일정 (7일, 한국 시간)";
+    document.getElementById("usEventsHead").textContent = night.length ? `🔴 미국 일정 · ${label} 발표 있음` : "📅 미국 일정 (30일, 한국 시간)";
     document.getElementById("usEventsNight").innerHTML = night.map(e => ueRow(e, e.t <= now)).join("");
     document.getElementById("usEventsWeek").innerHTML = week.length
       ? week.map(e => ueRow(e, false)).join("")
-      : (night.length ? "" : `<div class="ue-none">7일 안에 큰 발표 없음</div>`);
+      : (night.length ? "" : `<div class="ue-none">30일 안에 큰 발표 없음</div>`);
     box.classList.add("show");
     box.classList.toggle("tonight", night.some(e => e.t > now));
   } catch (err) {
