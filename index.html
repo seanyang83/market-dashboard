@@ -176,10 +176,10 @@
   .signal-summary .dots span.orange { background: var(--tl-orange); }
   .signal-summary.all-green { border-color: var(--tl-green); color: var(--tl-green); font-weight: 700; }
   /* 미국 일정 띠 (us_events.json) */
-  .us-events { display: none; background: var(--card-bg); border: 1px solid var(--border); border-left: 4px solid var(--tl-yellow); border-radius: 10px; box-shadow: var(--shadow); padding: 10px 14px; margin: -12px 0 18px; font-size: 14px; line-height: 1.55; }
+  .us-events { display: none; background: var(--card-bg); border: 1px solid var(--border); border-left: 4px solid var(--sub); border-radius: 10px; box-shadow: var(--shadow); padding: 10px 14px; margin: -12px 0 18px; font-size: 14px; line-height: 1.55; }
   .us-events.show { display: block; }
   .us-events.tonight { border-color: var(--up); border-left-color: var(--up); background: color-mix(in srgb, var(--up) 7%, var(--card-bg)); }
-  .us-events .ue-head { font-size: 12px; font-weight: 700; color: var(--tl-yellow); margin-bottom: 4px; letter-spacing: .02em; }
+  .us-events .ue-head { font-size: 12px; font-weight: 700; color: var(--text); margin-bottom: 4px; letter-spacing: .02em; }
   .us-events.tonight .ue-head { color: var(--up); }
   .us-events .ue-item { display: flex; align-items: baseline; gap: 8px; padding: 2px 0; }
   .us-events .ue-when { font-variant-numeric: tabular-nums; white-space: nowrap; color: var(--sub); }
@@ -188,9 +188,10 @@
   .us-events .ue-night { margin-bottom: 4px; }
   .us-events .ue-night .ue-title { font-weight: 700; color: var(--up); }
   .us-events .ue-night .ue-done .ue-title { color: var(--sub); font-weight: 400; }
-  .us-events .ue-d { flex: none; min-width: 44px; text-align: center; font-size: 12px; font-weight: 700; padding: 1px 6px; border-radius: 6px; background: color-mix(in srgb, var(--tl-yellow) 20%, transparent); color: var(--tl-yellow); font-variant-numeric: tabular-nums; }
-  .us-events .ue-d.d0 { background: var(--up); color: #fff; }
-  .us-events .ue-d.done { background: var(--border); color: var(--sub); }
+  .us-events .ue-d { flex: none; min-width: 44px; text-align: center; font-size: 12px; font-weight: 700; padding: 1px 6px; border-radius: 6px; background: var(--border); color: var(--text); font-variant-numeric: tabular-nums; }
+  .us-events .ue-big .ue-d { background: color-mix(in srgb, var(--tl-yellow) 20%, transparent); color: var(--tl-yellow); }
+  .us-events .ue-d.d0, .us-events .ue-big .ue-d.d0 { background: var(--up); color: #fff; }
+  .us-events .ue-d.done, .us-events .ue-big .ue-d.done { background: var(--border); color: var(--sub); }
   .us-events .ue-none { color: var(--sub); }
   .section-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 8px 0 12px; }
   .section-head:not(:first-of-type) { margin-top: 28px; }
