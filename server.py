@@ -1030,7 +1030,8 @@ def _fetch_volume_rank_flows(limit=10):
 # 원본은 사용자 구글 시트 `거래대금TOP10` 탭(11/03~ TOP10, 12/02~ TOP20; 한투 KRX+NXT 실제 거래대금, 마감 후 하루 한 번 기록).
 # 시트의 Apps Script 웹 앱(sheets/snapshot.gs doGet, 키 = TELEGRAM_SUMMARY_KEY = 시트 SNAPSHOT_KEY)을 불러 읽는다. 서버는 저장하지 않는다.
 # 웹 앱 주소는 환경변수 RANK_SHEET_URL 이 있으면 그것, 없으면 아래 기본값(키 없이는 forbidden 이라 공개 저장소에 둬도 된다).
-RANK_SHEET_URL = os.environ.get("RANK_SHEET_URL") or ""
+RANK_SHEET_URL = (os.environ.get("RANK_SHEET_URL") or
+                  "https://script.google.com/macros/s/AKfycbww_i0TpiZwMDguso2C26Yb8MHtK2P506OblQD8eRDYh0VNtFz8Ec9VWW-kxJVJ2Y9Qgg/exec")
 RANK_CACHE_TTL = 600
 _rank_cache = {"data": None, "ts": 0.0}
 _rank_lock = threading.Lock()
