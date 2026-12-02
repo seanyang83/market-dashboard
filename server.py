@@ -2910,6 +2910,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             self.handle_record_cycle()
         elif urllib.parse.urlparse(self.path).path == "/api/record/rates":
             self.handle_record_rates()
+        elif urllib.parse.urlparse(self.path).path == "/api/us-events":
+            self.handle_us_events()
         elif self.path.startswith("/api/crisis"):
             self.handle_crisis()
         elif self.path.startswith("/api/ops/score-snapshot"):
@@ -3531,6 +3533,17 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         except Exception as e:
             self.send_json(502, {"error": str(e)[:200]})
 
+    def handle_us_events(self):
+        """종베 상단 '미국 일정' 띠. us_events.json(미국 동부시간)을 한국 시간으로 바꿔 어제~앞으로 45일 것만 준다."""
+        path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "us_events.json")
+        try:
+            with open(path, encoding="utf-8") as f:
+                events = json.load(f).get("events") or []
+        except (OSError, ValueError):
+            self.send_json(503, {"error": "us_events.json 을 읽지 못했습니다"})
+            return
+        self.send_json(200, build_us_events(events, _kst_now().replace(tzinfo=None)))
+
     def handle_record_issues(self):
         """기록판(/record)의 코스피 이슈 기록(화살표). record_issues.json 의 이슈에 그날 등락·이후 5/20/60거래일 등락을 붙이고 지수 일봉을 같이 준다."""
         path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "record_issues.json")
@@ -3959,6 +3972,37 @@ def _update_alert_state(key, pct):
 
 def _kst_now():
     return datetime.now(timezone.utc) + timedelta(hours=9)
+
+
+def _us_eastern_to_kst(d, hm):
+    """미국 동부시간 'YYYY-MM-DD','HH:MM' -> 한국 시간 naive datetime. 서머타임(3월 둘째 일요일 ~ 11월 첫째 일요일)은 UTC-4, 아니면 UTC-5.
+    (zoneinfo 는 서버에 tz 데이터가 없을 수 있어 직접 계산한다. 발표가 새벽 2시 전환 시각에 걸리는 일은 없다.)"""
+    local = datetime.strptime(d + " " + hm, "%Y-%m-%d %H:%M")
+    y = local.year
+    mar1 = datetime(y, 3, 1)
+    dst_start = mar1 + timedelta(days=(6 - mar1.weekday()) % 7 + 7)
+    nov1 = datetime(y, 11, 1)
+    dst_end = nov1 + timedelta(days=(6 - nov1.weekday()) % 7)
+    off = 4 if dst_start <= local < dst_end else 5
+    return local + timedelta(hours=off + 9)
+
+
+def build_us_events(events, now_kst):
+    """us_events.json -> 어제 0시(KST) 이후 ~ 45일 안의 일정, 한국 시간 순. 화면이 '오늘 밤'(장 마감 뒤 ~ 다음 날 09시) 여부를 판단한다."""
+    lo = now_kst.replace(hour=0, minute=0, second=0, microsecond=0) - timedelta(days=1)
+    hi = now_kst + timedelta(days=45)
+    out = []
+    for e in events:
+        try:
+            k = _us_eastern_to_kst(e["date"], e.get("time") or "08:30")
+        except (KeyError, ValueError):
+            continue
+        if lo <= k <= hi:
+            out.append({"kst": k.strftime("%Y-%m-%dT%H:%M"), "type": e.get("type") or "",
+                        "title": e.get("title") or "", "imp": int(e.get("imp") or 1),
+                        "et": "%s %s ET" % (e["date"], e.get("time") or "08:30")})
+    out.sort(key=lambda x: x["kst"])
+    return {"now": now_kst.strftime("%Y-%m-%dT%H:%M"), "events": out}
 
 
 def _boot_silent_day(start_min, end_min):

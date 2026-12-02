@@ -175,6 +175,17 @@
   .signal-summary .dots span.yellow { background: var(--tl-yellow); }
   .signal-summary .dots span.orange { background: var(--tl-orange); }
   .signal-summary.all-green { border-color: var(--tl-green); color: var(--tl-green); font-weight: 700; }
+  /* 미국 일정 띠 (us_events.json) */
+  .us-events { display: none; background: var(--card-bg); border: 1px solid var(--border); border-radius: 10px; box-shadow: var(--shadow); padding: 10px 14px; margin: -12px 0 18px; font-size: 13px; line-height: 1.5; }
+  .us-events.show { display: block; }
+  .us-events.tonight { border-color: var(--up); }
+  .us-events .ue-night { font-weight: 700; color: var(--up); margin-bottom: 2px; }
+  .us-events .ue-night .ue-item { margin-right: 12px; display: inline-block; }
+  .us-events .ue-night .ue-done { color: var(--sub); font-weight: 400; }
+  .us-events .ue-week { color: var(--sub); }
+  .us-events .ue-week .ue-item { margin-right: 12px; display: inline-block; }
+  .us-events .ue-week .ue-big { color: var(--text); font-weight: 600; }
+  .us-events .ue-tag { font-size: 11px; color: var(--sub); margin-right: 6px; }
   .section-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 8px 0 12px; }
   .section-head:not(:first-of-type) { margin-top: 28px; }
   .section-head + .section-head { margin-top: 6px; }
@@ -313,6 +324,11 @@
       <button class="refresh-btn" id="refreshBtn">새로고침</button>
     </div>
   </header>
+
+  <div class="us-events" id="usEvents" title="미국 동부시간 발표를 한국 시간으로 바꿔 표시 (us_events.json)">
+    <div class="ue-night" id="usEventsNight"></div>
+    <div class="ue-week" id="usEventsWeek"></div>
+  </div>
 
   <div class="section-head">
     <h2 class="section-title">매크로 체크</h2>
@@ -2234,6 +2250,52 @@ setInterval(() => {
   refreshAll();
   if (currentStockCode) runStockChecklist(currentStockCode, currentStockName, false);
 }, REFRESH_MS);
+
+// ── 미국 일정 띠: 종가베팅은 오늘 종가에 사서 다음 거래일 아침까지 들고 가므로, 그 사이(오늘 15시 ~ 다음 거래일 09시)에
+//    나오는 미국 발표를 '오늘 밤'으로 크게, 7일 안의 나머지는 작게 보여 준다. 시간은 서버가 한국 시간으로 바꿔 준다.
+const UE_DAYS = ["일", "월", "화", "수", "목", "금", "토"];
+function ueParse(s) { const [d, t] = s.split("T"); const [y, m, dd] = d.split("-").map(Number); const [hh, mi] = t.split(":").map(Number); return new Date(y, m - 1, dd, hh, mi); }
+function ueFmt(dt) { return `${dt.getMonth() + 1}/${dt.getDate()}(${UE_DAYS[dt.getDay()]}) ${String(dt.getHours()).padStart(2, "0")}:${String(dt.getMinutes()).padStart(2, "0")}`; }
+function ueEsc(t) { return String(t).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
+async function loadUsEvents() {
+  const box = document.getElementById("usEvents");
+  try {
+    const res = await fetch("/api/us-events", { cache: "no-store" });
+    if (!res.ok) throw new Error(res.status);
+    const data = await res.json();
+    const now = ueParse(data.now);              // 서버 기준 한국 시간 (브라우저 시간대와 무관)
+    // 보유 구간: 장 시작(09시) 전이면 전 거래일 15시부터, 아니면 오늘 15시부터 다음 거래일 09시까지 (주말 건너뜀, 휴장일은 무시)
+    const base = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 15, 0);
+    if (now.getHours() < 9) base.setDate(base.getDate() - 1);
+    while (base.getDay() === 0 || base.getDay() === 6) base.setDate(base.getDate() - 1);
+    const end = new Date(base.getFullYear(), base.getMonth(), base.getDate(), 9, 0);
+    do { end.setDate(end.getDate() + 1); } while (end.getDay() === 0 || end.getDay() === 6);
+    const weekEnd = new Date(now.getTime() + 7 * 86400000);
+    const night = [], week = [];
+    for (const e of data.events || []) {
+      const t = ueParse(e.kst);
+      if (t >= base && t <= end) night.push({ ...e, t });
+      else if (t > now && t <= weekEnd) week.push({ ...e, t });
+    }
+    const label = now.getHours() < 9 ? "어젯밤~오늘 아침" : (base.getDay() === 5 ? "이번 주말 보유 중" : "오늘 밤");
+    document.getElementById("usEventsNight").innerHTML = night.length
+      ? `<span class="ue-tag">🔴 ${label}</span>` + night.map(e => {
+          const done = e.t <= now;
+          return `<span class="ue-item${done ? " ue-done" : ""}" title="${ueEsc(e.et)}">${ueFmt(e.t)} ${ueEsc(e.title)}${done ? " (발표됨)" : ""}</span>`;
+        }).join("")
+      : "";
+    document.getElementById("usEventsWeek").innerHTML = week.length
+      ? `<span class="ue-tag">미국 일정 7일</span>` + week.map(e =>
+          `<span class="ue-item${e.imp >= 2 ? " ue-big" : ""}" title="${ueEsc(e.et)}">${ueFmt(e.t)} ${ueEsc(e.title)}</span>`).join("")
+      : (night.length ? "" : `<span class="ue-tag">미국 일정 7일</span>없음`);
+    box.classList.add("show");
+    box.classList.toggle("tonight", night.some(e => e.t > now));
+  } catch (err) {
+    box.classList.remove("show");
+  }
+}
+loadUsEvents();
+setInterval(loadUsEvents, 10 * 60 * 1000);
 </script>
 </body>
 </html>
