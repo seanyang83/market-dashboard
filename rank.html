@@ -1,0 +1,323 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>거래대금 순위 변화</title>
+<style>
+  :root {
+    --bg: #f4f5f7; --card-bg: #ffffff; --text: #14161a; --sub: #6b7280; --border: #e5e7eb;
+    --up: #d92d20; --down: #2563eb; --accent: #2563eb;
+    --new-bg: #ffe3bf; --new-bd: #e8890c; --same-bg: #f1f3f6;
+    --shadow: 0 1px 2px rgba(16,24,40,.04), 0 1px 3px rgba(16,24,40,.06);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0b0d10; --card-bg: #15181d; --text: #f2f3f5; --sub: #9aa1ac; --border: #262a31;
+      --up: #f87171; --down: #60a5fa; --accent: #60a5fa;
+      --new-bg: #4a3214; --new-bd: #f0a040; --same-bg: #1d2127;
+      --shadow: 0 1px 2px rgba(0,0,0,.3), 0 1px 3px rgba(0,0,0,.3);
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text); min-height: 100vh; padding: 24px 16px 60px;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Pretendard, "Apple SD Gothic Neo", Roboto, sans-serif;
+  }
+  .wrap { max-width: 1100px; margin: 0 auto; }
+  header { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 8px; margin-bottom: 6px; }
+  h1 { font-size: 20px; font-weight: 700; margin: 0; }
+  .nav { display: flex; gap: 6px; flex-wrap: wrap; }
+  a.btn, button.btn {
+    border: 1px solid var(--border); background: var(--card-bg); color: var(--text); text-decoration: none;
+    font-size: 12.5px; padding: 6px 12px; border-radius: 999px; cursor: pointer; font-family: inherit;
+  }
+  a.btn:hover, button.btn:hover { border-color: var(--accent); color: var(--accent); }
+  button.btn.active { border-color: var(--accent); color: var(--accent); font-weight: 700; }
+  .card { background: var(--card-bg); border: 1px solid var(--border); border-radius: 14px; padding: 16px; box-shadow: var(--shadow); margin-top: 14px; }
+  .card h2 { font-size: 14px; margin: 0 0 8px; display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+  .sub { font-size: 12px; color: var(--sub); line-height: 1.55; }
+  .controls { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-bottom: 10px; }
+  .sumrow { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin-top: 8px; font-size: 13px; }
+  .sumrow .lab { font-weight: 700; min-width: 72px; }
+  .chip {
+    font-size: 12px; padding: 3px 9px; border-radius: 999px; border: 1px solid var(--border); color: var(--text);
+    cursor: pointer; background: var(--bg); font-family: inherit;
+  }
+  .chip.new { background: var(--new-bg); }
+  .chip.first { border: 2px solid var(--new-bd); font-weight: 700; }
+  .chip.sel { outline: 2px solid var(--accent); }
+  .chip small { color: var(--sub); margin-left: 3px; }
+  .none { font-size: 12.5px; color: var(--sub); }
+  .scroller { overflow-x: auto; -webkit-overflow-scrolling: touch; border: 1px solid var(--border); border-radius: 10px; }
+  .inner { position: relative; display: inline-block; min-width: 100%; }
+  table.grid { border-collapse: separate; border-spacing: 0; font-size: 11px; }
+  .grid th, .grid td { padding: 0; }
+  .grid thead th {
+    position: sticky; top: 0; background: var(--card-bg); font-weight: 600; font-size: 11px; color: var(--sub);
+    padding: 6px 2px; text-align: center; border-bottom: 1px solid var(--border); z-index: 2; white-space: nowrap; cursor: pointer;
+  }
+  .grid thead th.cur { color: var(--accent); text-decoration: underline; }
+  .grid th.rk, .grid td.rk {
+    position: sticky; left: 0; z-index: 3; background: var(--card-bg); color: var(--sub); font-weight: 600;
+    min-width: 30px; text-align: center; border-right: 1px solid var(--border); font-size: 11px; cursor: default;
+  }
+  .grid tr.cut td { border-top: 2px dashed var(--border); }
+  .grid td.c { min-width: 76px; max-width: 76px; padding: 2px; }
+  .cell { border-radius: 6px; padding: 4px 3px; line-height: 1.2; text-align: center; cursor: pointer; transition: opacity .15s; overflow: hidden; background: var(--same-bg); border: 2px solid transparent; }
+  .cell.new { background: var(--new-bg); }
+  .cell.first { border-color: var(--new-bd); }
+  .cell .nm { display: block; font-weight: 600; font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .cell.hit .nm { color: var(--up); font-weight: 800; }
+  .cell .pc { display: block; font-size: 10.5px; font-variant-numeric: tabular-nums; }
+  .up { color: var(--up); } .down { color: var(--down); }
+  .dim .cell { opacity: .2; }
+  .dim .cell.sel { opacity: 1; box-shadow: 0 0 0 2px var(--text) inset; }
+  svg.trace { position: absolute; left: 0; top: 0; pointer-events: none; z-index: 1; }
+  .legend { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 10px; font-size: 12px; color: var(--sub); align-items: center; }
+  .legend .sw { display: inline-block; width: 22px; height: 14px; border-radius: 4px; vertical-align: -2px; margin-right: 4px; background: var(--same-bg); border: 2px solid transparent; }
+  .legend .sw.new { background: var(--new-bg); }
+  .legend .sw.first { background: var(--new-bg); border-color: var(--new-bd); }
+  .tscroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  table.dtbl { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+  .dtbl th { text-align: right; font-weight: 600; color: var(--sub); padding: 6px; border-bottom: 1px solid var(--border); white-space: nowrap; font-size: 12px; }
+  .dtbl td { padding: 7px 6px; border-bottom: 1px solid var(--border); text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .dtbl th:nth-child(2), .dtbl td:nth-child(2) { text-align: left; }
+  .dtbl tr { cursor: pointer; }
+  .dtbl tr.sel td { background: color-mix(in srgb, var(--accent) 12%, transparent); }
+  .dtbl td.nm { font-weight: 600; }
+  .dtbl td.nm.hit { color: var(--up); }
+  .tag { display: inline-block; font-size: 10.5px; font-weight: 700; padding: 1px 6px; border-radius: 999px; margin-left: 4px; }
+  .tag.new { background: var(--new-bg); color: var(--text); }
+  .tag.first { border: 1.5px solid var(--new-bd); }
+  .flow b { font-weight: 700; } .flow .y { color: var(--up); } .flow .n { color: var(--sub); }
+  .hist { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 8px; }
+  .hist span { font-size: 11.5px; padding: 3px 7px; border-radius: 6px; background: var(--same-bg); font-variant-numeric: tabular-nums; }
+  .hist span.out { opacity: .45; }
+  .hist span.new { background: var(--new-bg); }
+  .loading { font-size: 13px; color: var(--sub); padding: 24px 4px; text-align: center; }
+  .err { color: var(--up); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>거래대금 순위 변화</h1>
+    <div class="nav"><a class="btn" href="/">← 종베</a><a class="btn" href="/record">기록판</a><button class="btn" id="refresh">새로고침</button></div>
+  </header>
+  <div class="sub" id="meta">불러오는 중…</div>
+
+  <div class="card">
+    <h2><span id="sumTitle">요약</span></h2>
+    <div id="summary" class="loading">불러오는 중…</div>
+    <div id="pick"></div>
+  </div>
+
+  <div class="card">
+    <h2>날짜별 순위 <span class="sub">칸을 누르면 그 종목의 순위 이동을 따라간다 · 날짜를 누르면 그날 기준으로 요약·표가 바뀐다</span></h2>
+    <div class="controls" id="periods">
+      <button class="btn" data-n="10">10일</button><button class="btn active" data-n="20">20일</button><button class="btn" data-n="0">전체</button>
+      <button class="btn" id="clearSel" style="display:none">선택 해제</button>
+    </div>
+    <div class="scroller" id="scroller"><div class="inner" id="gridInner"><div class="loading">불러오는 중…</div></div></div>
+    <div class="legend">
+      <span><i class="sw"></i>전날에도 있던 종목</span>
+      <span><i class="sw new"></i>전날 순위표에 없던 종목(신규 진입)</span>
+      <span><i class="sw first"></i>기록 시작 뒤 처음 들어온 종목</span>
+      <span><b class="up">빨간 이름</b> = Hit(상승 + 외국인·기관·프로그램 모두 순매수)</span>
+    </div>
+    <div class="sub" style="margin-top:6px;" id="depthNote"></div>
+  </div>
+
+  <div class="card">
+    <h2><span id="tblTitle">순위표</span></h2>
+    <div class="tscroll"><table class="dtbl" id="tbl"></table></div>
+    <div class="sub" style="margin-top:8px;">전일 대비: ▲ 순위 상승 · ▼ 하락 · <b>신규</b> = 전날 순위표에 없음(★ = 기록 시작 뒤 처음) · <b>?</b> = 전날은 TOP10만 기록돼 알 수 없음. 연속 = 오늘까지 이어서 순위표에 든 날 수, 기록 내 = 기록 기간 중 든 날 수. 배수 = 오늘 거래대금 ÷ 직전 20거래일 평균(네이버 일봉 근사, 12/02부터).</div>
+  </div>
+</div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+let DATA = null, period = 20, selCode = null, curDay = -1;
+const md = (d) => `${d.slice(5, 7)}/${d.slice(8, 10)}`;
+const fmtPct = (v) => v == null ? "" : `${v > 0 ? "+" : ""}${v.toFixed(2)}%`;
+const cls = (v) => v == null ? "" : v > 0 ? "up" : v < 0 ? "down" : "";
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+// 날짜별 종목 상태: 전날 대비 변화·신규·첫 등장·연속·기록 내 횟수
+function annotate(days) {
+  const pos = days.map((d) => Object.fromEntries(d.rows.map((r) => [r.code, r])));
+  const depth = days.map((d) => d.rows.length);
+  const seen = new Set(), streak = {}, count = {};
+  days.forEach((d, k) => {
+    const nextStreak = {};
+    d.rows.forEach((r) => {
+      const prev = k > 0 ? pos[k - 1][r.code] : null;
+      if (k === 0) r.st = "start";
+      else if (prev) { r.st = "keep"; r.delta = prev.rank - r.rank; }
+      else if (r.rank <= depth[k - 1]) r.st = "new";
+      else r.st = "unk";
+      r.first = k > 0 && !seen.has(r.code);
+      nextStreak[r.code] = (streak[r.code] || 0) + 1;
+      count[r.code] = (count[r.code] || 0) + 1;
+      r.streak = nextStreak[r.code];
+      r.count = count[r.code];
+    });
+    d.rows.forEach((r) => seen.add(r.code));
+    Object.keys(streak).forEach((c) => delete streak[c]);
+    Object.assign(streak, nextStreak);
+    // 이탈: 전날 있었고 오늘 없는 종목(전날 순위가 오늘 기록 깊이 안일 때만 확실)
+    d.exits = k === 0 ? [] : days[k - 1].rows.filter((p) => !pos[k][p.code] && p.rank <= depth[k]);
+  });
+  return { pos, depth };
+}
+
+async function load() {
+  $("meta").textContent = "불러오는 중…";
+  try {
+    const res = await fetch("/api/rank/history", { cache: "no-store" });
+    const d = await res.json();
+    if (!res.ok) throw new Error(d.error || res.status);
+    if (!d.days || !d.days.length) throw new Error("기록이 없습니다");
+    DATA = d;
+    Object.assign(DATA, annotate(d.days));
+    curDay = d.days.length - 1;
+    const first = d.days[0].date, last = d.days[d.days.length - 1].date;
+    $("meta").textContent = `구글 시트 거래대금 순위 기록 ${first} ~ ${last} · ${d.days.length}거래일 · 장 마감 뒤 하루 한 번 기록(KRX+NXT 합산, ETF·ETN·관리종목 제외) · 불러온 시각 ${d.fetchedAt}`;
+    render();
+  } catch (e) {
+    $("meta").innerHTML = `<span class="err">불러오지 못했습니다: ${esc(e.message)}</span>`;
+    $("summary").textContent = ""; $("gridInner").innerHTML = "";
+  }
+}
+
+function render() { renderSummary(); renderGrid(); renderTable(); renderPick(); }
+
+function chip(r, extra) {
+  const c = ["chip"]; if (r.st === "new") c.push("new"); if (r.first) c.push("first"); if (r.code === selCode) c.push("sel");
+  return `<button class="${c.join(" ")}" data-code="${r.code}">${esc(r.name)}${extra ? `<small>${extra}</small>` : ""}</button>`;
+}
+
+function renderSummary() {
+  const d = DATA.days[curDay];
+  $("sumTitle").textContent = `요약 · ${d.date}${curDay === DATA.days.length - 1 ? " (최근)" : ""}`;
+  if (curDay === 0) { $("summary").innerHTML = `<div class="none">기록 첫날이라 전날과 비교할 수 없습니다.</div>`; return; }
+  const news = d.rows.filter((r) => r.st === "new");
+  const ups = d.rows.filter((r) => r.st === "keep" && r.delta >= 3).sort((a, b) => b.delta - a.delta);
+  const downs = d.rows.filter((r) => r.st === "keep" && r.delta <= -3).sort((a, b) => a.delta - b.delta);
+  const row = (lab, list, f) => `<div class="sumrow"><span class="lab">${lab}</span>${list.length ? list.map(f).join("") : `<span class="none">없음</span>`}</div>`;
+  $("summary").innerHTML =
+    row("신규 진입", news, (r) => chip(r, `${r.rank}위${r.first ? " ★" : ""}`)) +
+    row("이탈", d.exits, (p) => `<button class="chip${p.code === selCode ? " sel" : ""}" data-code="${p.code}">${esc(p.name)}<small>전날 ${p.rank}위</small></button>`) +
+    row("순위 급등", ups, (r) => chip(r, `▲${r.delta} → ${r.rank}위`)) +
+    row("순위 급락", downs, (r) => chip(r, `▼${-r.delta} → ${r.rank}위`)) +
+    `<div class="sub" style="margin-top:8px;">★ = 기록 시작(${md(DATA.days[0].date)}) 뒤 처음 순위표에 든 종목. 급등·급락 = 전날 대비 3계단 이상.</div>`;
+}
+
+function renderGrid() {
+  const days = DATA.days;
+  const from = period ? Math.max(0, days.length - period) : 0;
+  const view = days.slice(from);
+  const maxDepth = Math.max(...view.map((d) => d.rows.length));
+  let h = `<table class="grid"><thead><tr><th class="rk">순위</th>`;
+  view.forEach((d, j) => { const k = from + j; h += `<th data-k="${k}" class="${k === curDay ? "cur" : ""}">${md(d.date)}</th>`; });
+  h += `</tr></thead><tbody>`;
+  for (let rk = 1; rk <= maxDepth; rk++) {
+    h += `<tr class="${rk === 11 ? "cut" : ""}"><td class="rk">${rk}</td>`;
+    view.forEach((d) => {
+      const r = d.rows[rk - 1];
+      if (!r) { h += `<td class="c"></td>`; return; }
+      const c = ["cell"]; if (r.st === "new") c.push("new"); if (r.first) c.push("first"); if (r.hit) c.push("hit"); if (r.code === selCode) c.push("sel");
+      h += `<td class="c"><div class="${c.join(" ")}" data-code="${r.code}" title="${esc(r.name)} ${r.rank}위 ${fmtPct(r.pct)}"><span class="nm">${esc(r.name)}</span><span class="pc ${cls(r.pct)}">${fmtPct(r.pct)}</span></div></td>`;
+    });
+    h += `</tr>`;
+  }
+  h += `</tbody></table>`;
+  const inner = $("gridInner");
+  inner.innerHTML = h;
+  inner.classList.toggle("dim", !!selCode);
+  $("clearSel").style.display = selCode ? "" : "none";
+  const shallow = view.filter((d) => d.rows.length < maxDepth).length;
+  $("depthNote").textContent = shallow ? `12/02 전에는 TOP10만 기록해서 그 날짜들의 11위 아래 칸은 비어 있다(${shallow}일).` : "";
+  $("scroller").scrollLeft = $("scroller").scrollWidth;
+  drawTrace();
+}
+
+function drawTrace() {
+  const inner = $("gridInner");
+  inner.querySelector("svg.trace")?.remove();
+  if (!selCode) return;
+  const base = inner.getBoundingClientRect();
+  const ths = [...inner.querySelectorAll("thead th[data-k]")].map((t) => +t.dataset.k);
+  const kOf = (c) => ths[c.closest("td").cellIndex - 1];
+  // DOM 순서는 순위(행) 순이라 날짜(열) 순으로 다시 정렬한다
+  const cells = [...inner.querySelectorAll(`.cell[data-code="${selCode}"]`)].sort((a, b) => kOf(a) - kOf(b));
+  if (cells.length < 2) return;
+  const pts = cells.map((c) => { const b = c.getBoundingClientRect(); return [b.left - base.left + b.width / 2, b.top - base.top + b.height / 2]; });
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("class", "trace"); svg.setAttribute("width", inner.scrollWidth); svg.setAttribute("height", inner.scrollHeight);
+  // 빠졌던 날(연속이 끊긴 구간)은 점선
+  for (let i = 1; i < cells.length; i++) {
+    const gap = kOf(cells[i]) - kOf(cells[i - 1]) > 1;
+    const ln = document.createElementNS("http://www.w3.org/2000/svg", "line");
+    ln.setAttribute("x1", pts[i - 1][0]); ln.setAttribute("y1", pts[i - 1][1]); ln.setAttribute("x2", pts[i][0]); ln.setAttribute("y2", pts[i][1]);
+    ln.setAttribute("stroke", getComputedStyle(document.documentElement).getPropertyValue("--accent")); ln.setAttribute("stroke-width", "2.5");
+    if (gap) ln.setAttribute("stroke-dasharray", "4 4");
+    svg.appendChild(ln);
+  }
+  inner.appendChild(svg);
+}
+
+function renderTable() {
+  const d = DATA.days[curDay];
+  $("tblTitle").textContent = `${d.date} 순위표 (TOP${d.rows.length})`;
+  const yn = (v, lab) => `<span class="${v === true ? "y" : "n"}">${lab}${v === true ? "+" : v === false ? "−" : "?"}</span>`;
+  let h = `<thead><tr><th>순위</th><th>종목</th><th>전일 대비</th><th>연속</th><th>기록 내</th><th>등락</th><th>거래대금(억)</th><th>배수</th><th>외·기·프</th></tr></thead><tbody>`;
+  d.rows.forEach((r) => {
+    let chg = "";
+    if (r.st === "keep") chg = r.delta > 0 ? `<span class="up">▲${r.delta}</span>` : r.delta < 0 ? `<span class="down">▼${-r.delta}</span>` : "–";
+    else if (r.st === "new") chg = `<span class="tag new${r.first ? " first" : ""}">신규${r.first ? " ★" : ""}</span>`;
+    else if (r.st === "unk") chg = `<span class="sub">?</span>`;
+    h += `<tr data-code="${r.code}" class="${r.code === selCode ? "sel" : ""}"><td>${r.rank}</td><td class="nm${r.hit ? " hit" : ""}">${esc(r.name)}${r.hit ? ` <span class="tag" style="color:var(--up)">Hit</span>` : ""}</td>` +
+      `<td>${chg}</td><td>${r.streak}일</td><td>${r.count}일</td><td class="${cls(r.pct)}">${fmtPct(r.pct)}</td>` +
+      `<td>${r.tv == null ? "" : Math.round(r.tv).toLocaleString("ko-KR")}</td><td>${r.ratio == null ? "" : r.ratio.toFixed(2) + "배"}</td>` +
+      `<td class="flow">${yn(r.foreign, "외")} ${yn(r.inst, "기")} ${yn(r.program, "프")}</td></tr>`;
+  });
+  $("tbl").innerHTML = h + `</tbody>`;
+}
+
+function renderPick() {
+  if (!selCode) { $("pick").innerHTML = ""; return; }
+  const days = DATA.days;
+  let name = "", n = 0, best = null, firstDay = null;
+  const items = days.map((d, k) => {
+    const r = DATA.pos[k][selCode];
+    if (r) { name = r.name; n++; best = best == null ? r.rank : Math.min(best, r.rank); if (!firstDay) firstDay = d.date; }
+    return r ? `<span class="${r.st === "new" ? "new" : ""}">${md(d.date)} <b>${r.rank}위</b></span>` : `<span class="out">${md(d.date)} —</span>`;
+  });
+  if (!name) { const ex = days.flatMap((d) => d.exits).find((p) => p.code === selCode); name = ex ? ex.name : selCode; }
+  $("pick").innerHTML = `<div style="margin-top:12px;border-top:1px solid var(--border);padding-top:10px;"><b>${esc(name)}</b> <span class="sub">${days.length}거래일 중 ${n}일 · 최고 ${best ?? "—"}위 · 처음 ${firstDay ? md(firstDay) : "—"}</span><div class="hist">${items.join("")}</div></div>`;
+}
+
+function select(code) { selCode = selCode === code ? null : code; render(); }
+
+document.addEventListener("click", (e) => {
+  const t = e.target.closest("[data-code]");
+  if (t) { select(t.dataset.code); return; }
+  const th = e.target.closest("thead th[data-k]");
+  if (th) { curDay = +th.dataset.k; render(); }
+});
+$("periods").addEventListener("click", (e) => {
+  const b = e.target.closest("button[data-n]");
+  if (!b) return;
+  period = +b.dataset.n;
+  [...$("periods").querySelectorAll("button[data-n]")].forEach((x) => x.classList.toggle("active", x === b));
+  renderGrid();
+});
+$("clearSel").addEventListener("click", (e) => { e.stopPropagation(); selCode = null; render(); });
+$("refresh").addEventListener("click", load);
+window.addEventListener("resize", () => DATA && drawTrace());
+load();
+</script>
+</body>
+</html>

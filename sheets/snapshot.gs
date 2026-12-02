@@ -217,6 +217,46 @@ function buildTop10View() {
   Logger.log('TOP10보기 탭을 만들었습니다');
 }
 
+/**
+ * 순위 변화 페이지(/rank)용 내보내기 — 서버가 이 웹 앱 주소를 불러 `거래대금TOP10` 탭 전체를 JSON으로 받는다(2026-12-02).
+ * 키는 스냅샷과 같은 스크립트 속성 SNAPSHOT_KEY. 다르면 {"error":"forbidden"}.
+ * 설치(한 번만): 편집기 오른쪽 위 배포 > 새 배포 > 유형 "웹 앱", 다음 사용자로 실행 "나", 액세스 "모든 사용자" > 배포 → 나온 웹 앱 URL(…/exec)을 서버에 알려 준다.
+ * 코드를 바꾼 뒤엔 배포 관리 > 수정 > 버전 "새 버전"으로 다시 배포해야 반영된다(URL은 그대로).
+ */
+function doGet(e) {
+  var want = PropertiesService.getScriptProperties().getProperty('SNAPSHOT_KEY');
+  var out;
+  if (!want || !e || !e.parameter || e.parameter.key !== want) {
+    out = { error: 'forbidden' };
+  } else {
+    out = { rows: exportTop_() };
+  }
+  return ContentService.createTextOutput(JSON.stringify(out)).setMimeType(ContentService.MimeType.JSON);
+}
+
+/** `거래대금TOP10` 탭 -> [{date, rank, code, name, price, pct, tv, foreign, inst, program, hit, ratio}] (머리줄 이름으로 열을 찾는다) */
+function exportTop_() {
+  var sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(TOP_TAB);
+  if (!sh || sh.getLastRow() < 2) return [];
+  var vals = sh.getDataRange().getValues();
+  var head = vals[0], col = {};
+  for (var c = 0; c < head.length; c++) col[String(head[c]).trim()] = c;
+  function g(r, name) { var i = col[name]; return i === undefined ? '' : r[i]; }
+  var rows = [];
+  for (var i = 1; i < vals.length; i++) {
+    var r = vals[i], d = g(r, '날짜');
+    if (!(d instanceof Date)) continue;
+    var code = String(g(r, '종목코드'));
+    while (code.length < 6) code = '0' + code;
+    rows.push({
+      date: Utilities.formatDate(d, 'Asia/Seoul', 'yyyy-MM-dd'), rank: Number(g(r, '순위')), code: code,
+      name: String(g(r, '종목명')), price: g(r, '현재가'), pct: g(r, '등락%'), tv: g(r, '거래대금(억)'),
+      foreign: g(r, '외국인'), inst: g(r, '기관'), program: g(r, '프로그램'), hit: g(r, 'Hit'), ratio: g(r, '거래대금배수')
+    });
+  }
+  return rows;
+}
+
 /** 한 번만 실행: 매일 16시경(구글 트리거는 몇 분 오차가 있다) snapshotNow 를 부르는 트리거 하나를 만든다. 기존 트리거는 지운다. */
 function setupTriggers() {
   ScriptApp.getProjectTriggers().forEach(function (t) {

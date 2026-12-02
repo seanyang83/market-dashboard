@@ -1026,6 +1026,60 @@ def _fetch_volume_rank_flows(limit=10):
     return data
 
 
+# --- 거래대금 순위 변화 페이지 (/rank, 2026-12-02) ---
+# 원본은 사용자 구글 시트 `거래대금TOP10` 탭(11/03~ TOP10, 12/02~ TOP20; 한투 KRX+NXT 실제 거래대금, 마감 후 하루 한 번 기록).
+# 시트의 Apps Script 웹 앱(sheets/snapshot.gs doGet, 키 = TELEGRAM_SUMMARY_KEY = 시트 SNAPSHOT_KEY)을 불러 읽는다. 서버는 저장하지 않는다.
+# 웹 앱 주소는 환경변수 RANK_SHEET_URL 이 있으면 그것, 없으면 아래 기본값(키 없이는 forbidden 이라 공개 저장소에 둬도 된다).
+RANK_SHEET_URL = os.environ.get("RANK_SHEET_URL") or ""
+RANK_CACHE_TTL = 600
+_rank_cache = {"data": None, "ts": 0.0}
+_rank_lock = threading.Lock()
+
+
+def _rank_history():
+    """-> {"days": [{"date", "rows": [{rank, code, name, price, pct, tv, foreign, inst, program, hit, ratio}]}], "fetchedAt"}"""
+    now = time.time()
+    with _rank_lock:
+        if _rank_cache["data"] and now - _rank_cache["ts"] < RANK_CACHE_TTL:
+            return _rank_cache["data"]
+    if not RANK_SHEET_URL:
+        raise ValueError("시트 웹 앱 주소(RANK_SHEET_URL)가 아직 설정되지 않았습니다")
+    url = RANK_SHEET_URL
+    if url.startswith("http"):
+        url += ("&" if "?" in url else "?") + "key=" + urllib.parse.quote(TELEGRAM_SUMMARY_KEY)
+    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+    with urllib.request.urlopen(req, timeout=30) as resp:      # 구글이 googleusercontent 로 302 → urllib 이 따라간다
+        d = json.loads(resp.read().decode("utf-8"))
+    if d.get("error"):
+        raise ValueError("시트 응답 오류: " + str(d["error"])[:80])
+
+    def num(v):
+        try:
+            return None if v in ("", None) else float(v)
+        except (TypeError, ValueError):
+            return None
+
+    def yn(v):
+        return True if v == "Y" else False if v == "N" else None
+
+    days = {}
+    for r in d.get("rows") or []:
+        try:
+            rank = int(r.get("rank"))
+        except (TypeError, ValueError):
+            continue
+        day = days.setdefault(str(r.get("date")), {})
+        day[rank] = {"rank": rank, "code": str(r.get("code") or ""), "name": str(r.get("name") or ""),
+                     "price": num(r.get("price")), "pct": num(r.get("pct")), "tv": num(r.get("tv")),
+                     "foreign": yn(r.get("foreign")), "inst": yn(r.get("inst")), "program": yn(r.get("program")),
+                     "hit": r.get("hit") == "Y", "ratio": num(r.get("ratio"))}
+    out = {"days": [{"date": k, "rows": [v[x] for x in sorted(v)]} for k, v in sorted(days.items())],
+           "fetchedAt": _kst_now().strftime("%m-%d %H:%M")}
+    with _rank_lock:
+        _rank_cache.update(data=out, ts=now)
+    return out
+
+
 # --- 종목 BPS 밸류에이션 (종베 종목 패널 "참고: BPS 밸류에이션", 2026-11-11) ---
 # 박세익(KBS 열린토론 11/10): 내년 말 BPS x PBR 1배를 "순자산보다 싸게 거래되는 선"으로 본다. 올해 말 BPS는 네이버(FnGuide) 컨센서스에 있지만
 # 내년·내후년은 없어서 BPS(말) = 전년 말 BPS + EPS - 배당 으로 굴린다(하이닉스 실제 2024·2025 BPS 대비 계산값이 3~4% 낮았음).
@@ -2917,6 +2971,19 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         elif urllib.parse.urlparse(self.path).path in ("/crisis", "/crisis.html"):
             # 위기 상황판: 코스피 낙폭 위치·반등 체크리스트·미국 신용 스프레드. 보유 종목은 /risk와 같은 localStorage에서 읽는다.
             self.path = "/crisis.html"
+            super().do_GET()
+        elif urllib.parse.urlparse(self.path).path in ("/api/rank/history", "/api/ops/rank"):
+            # 거래대금 순위 변화(/rank). /api/ops/rank 는 점검용(키, KEY_PROTECTED_PREFIXES 로 로그인 없이 통과 → 여기서 키 확인).
+            if self.path.startswith("/api/ops/") and (not TELEGRAM_SUMMARY_KEY or self.query_param("key") != TELEGRAM_SUMMARY_KEY):
+                self.send_json(403, {"error": "forbidden"})
+            else:
+                try:
+                    self.send_json(200, _rank_history())
+                except Exception as e:
+                    self.send_json(503, {"error": str(e)[:200]})
+        elif urllib.parse.urlparse(self.path).path in ("/rank", "/rank.html"):
+            # 거래대금 순위 변화: 시트에 쌓인 날짜별 TOP10/20 의 순위 이동·신규 진입·이탈.
+            self.path = "/rank.html"
             super().do_GET()
         elif urllib.parse.urlparse(self.path).path in ("/record", "/record.html"):
             # 기록판: 코스피 큰 상승·하락 이슈를 지수 위 화살표로 쌓아 두는 페이지(record_issues.json).

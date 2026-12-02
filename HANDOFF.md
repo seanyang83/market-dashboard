@@ -899,3 +899,10 @@ Render 유료 인스턴스(항상 켜짐) + 서버 안 스케줄러로 모든 �
 - 고침: `_kofia_credit_range`가 금투협 직접(4초) → 실패하면 1시간 동안 직접 시도 없이 `data` 브랜치 `data/credit.csv`(raw.githubusercontent, 저장소 공개, 30분 캐시)를 읽는다. `_fetch_market_credit`·`_fetch_credit_ytd`·`_fetch_credit_window`(위기판) 모두 이 함수를 거친다.
 - `credit_pull.py`(맥): 금투협에서 최근 120일(`--full`은 2020-01-01~)을 받아 CSV에 합치고 임시 worktree로 data 브랜치에 push. 2026-12-02 첫 실행 1,702일(2020-01-02~2026-11-30). 예약 작업 `credit-pull-daily` 평일 09:13·19:13(Claude 앱이 켜져 있어야 돎, Auto 모드로 저장). 신용잔고는 T+1 공표(12/2 정오에 11/30까지).
 - 수급 점검(§36) 중지(사용자): 서버 `_flowcheck_scheduler`·`build_flow_check_rows`·`/api/ops/flow-check(-log)` 제거, `flowcheck_pull.py`·`flowcheck_report.py`·`.github/workflows/flow-check-log.yml` 삭제, data 브랜치 `data/flow_check.csv` 삭제(git 이력에는 남음), 예약 작업 `flowcheck-pull-daily` 삭제. 이 때문에 있던 **15~21시 push 금지 규칙도 삭제** — 이제 언제든 push.
+
+## 46. 거래대금 순위 변화 페이지 `/rank` (2026-12-02)
+- 요청: 지금까지 시트에 기록한 거래대금 순위로 순위 변화만 보기(업종은 빼기로 함 — 사용자). 백필(§44-2, 네이버 근사)은 쓰지 않는다.
+- 데이터: 시트 `거래대금TOP10` 탭(11/03~ TOP10, 12/02~ TOP20). `snapshot.gs`의 `doGet(e)`가 `?key=`를 스크립트 속성 `SNAPSHOT_KEY`와 비교해 맞으면 탭 전체를 `{rows:[{date,rank,code,name,price,pct,tv,foreign,inst,program,hit,ratio}]}`로 준다(머리줄 이름으로 열 찾음, 업종 칸은 내보내지 않음). 사용자가 웹 앱으로 배포(실행: 나, 액세스: 모든 사용자)해야 한다. 서버 `_rank_history()`가 `RANK_SHEET_URL`(환경변수 또는 코드 기본값)에 `key=TELEGRAM_SUMMARY_KEY`를 붙여 부르고 10분 캐시, 저장 안 함. API `/api/rank/history`(로그인), 점검용 `/api/ops/rank?key=`.
+- 화면(`rank.html`, 종베 헤더 "순위 변화 →"): 요약(선택한 날의 신규 진입·이탈·3계단 이상 급등/급락, ★ = 기록 시작 뒤 첫 등장), 날짜×순위 그리드(10일/20일/전체, 주황 = 전날 순위표에 없던 종목, 진한 테두리 = 첫 등장, 빨간 이름 = Hit, 칸을 누르면 그 종목 순위 이동선 — 빠진 날 건너뛴 구간은 점선, 날짜 머리를 누르면 그날 기준), 순위표(전일 대비 ▲▼/신규/?, 연속·기록 내 일수, 등락, 거래대금, 배수, 외·기·프), 선택 종목의 날짜별 순위.
+- TOP10→20 경계: 전날 기록이 10줄인데 오늘 11위 아래인 종목은 신규인지 알 수 없어 `?`(신규로 칠하지 않음). 이탈은 전날 순위가 오늘 기록 깊이 안일 때만.
+- 확인: 백필 데이터로 만든 가짜 시트 응답(file:// URL)으로 로컬에서 그리드·이동선·날짜 전환·모바일 375px(가로 넘침 없음) 확인. 실제 시트 웹 앱은 사용자 배포 후 확인 필요.
