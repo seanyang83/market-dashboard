@@ -25,9 +25,12 @@ var COLS = [
   'TOP10 요약', 'TOP10 Hit수'
 ];
 
-// 거래대금 TOP10 전용 탭(하루 10줄, 같은 날짜를 다시 실행하면 그날 줄을 지우고 다시 쓴다). 종목코드는 글자로 저장한다.
+// 거래대금 순위 전용 탭(하루 TOP_N줄, 같은 날짜를 다시 실행하면 그날 줄을 지우고 다시 쓴다). 종목코드는 글자로 저장한다.
+// 2026-12-01부터 서버가 TOP20을 준다(그 전 날짜는 10줄). 탭 이름은 기존 기록·수식이 깨지지 않게 그대로 둔다.
 var TOP_TAB = '거래대금TOP10';
-var TOP_COLS = ['날짜', '순위', '종목코드', '종목명', '현재가', '등락%', '거래대금(억)', '외국인', '기관', '프로그램', 'Hit', '기록시각'];
+var TOP_N = 20;
+// 업종·거래대금배수는 2026-12-01에 맨 뒤에 붙였다(앞 열 위치를 쓰는 TOP10보기 수식이 그대로 동작하게). 배수 = 오늘 ÷ 직전 20거래일 평균(네이버 일봉 거래량×종가).
+var TOP_COLS = ['날짜', '순위', '종목코드', '종목명', '현재가', '등락%', '거래대금(억)', '외국인', '기관', '프로그램', 'Hit', '기록시각', '업종', '거래대금배수'];
 
 function get_(o, path) {
   var cur = o;
@@ -105,8 +108,8 @@ function snapshotNow() {
     '정배열 기준': get_(s, ['align', 'builtAt']),
     '코스피 등락%': get_(s, ['indices', 'kospi', 'chgPct']),
     '코스닥 등락%': get_(s, ['indices', 'kosdaq', 'chgPct']),
-    'TOP10 요약': topSummary_(s.volumeRank),
-    'TOP10 Hit수': s.volumeRank ? s.volumeRank.filter(function (r) { return r.hit; }).length : ''
+    'TOP10 요약': topSummary_(top10_(s.volumeRank)),          // `스냅샷` 탭 두 칸은 이전과 이어지게 1~10위만
+    'TOP10 Hit수': s.volumeRank ? top10_(s.volumeRank).filter(function (r) { return r.hit; }).length : ''
   };
 
   // 같은 날짜 줄 찾기 (날짜 칸은 날짜 값)
@@ -136,14 +139,16 @@ function topSummary_(rows) {
   return rows.map(function (r) { return r.rank + ' ' + r.name + '(' + (r.changePct > 0 ? '+' : '') + r.changePct + ')'; }).join(' · ');
 }
 
+function top10_(rows) { return (rows || []).filter(function (r) { return r.rank <= 10; }); }
+
 function yn_(v) { return v === null || v === undefined ? '' : (v > 0 ? 'Y' : 'N'); }
 
-/** 거래대금 TOP10을 `거래대금TOP10` 탭에 쓴다. 같은 날짜 줄이 있으면 먼저 지운다(날짜 칸은 날짜 값). */
+/** 거래대금 순위(TOP20)를 `거래대금TOP10` 탭에 쓴다. 같은 날짜 줄이 있으면 먼저 지운다(날짜 칸은 날짜 값). */
 function writeTop10_(ss, s, d) {
   var rows = s.volumeRank;
   if (!rows || !rows.length) { Logger.log('TOP10 없음(서버 오류?) — 건너뜀: ' + JSON.stringify(s.errors || {})); return; }
   var sh = ss.getSheetByName(TOP_TAB) || ss.insertSheet(TOP_TAB);
-  if (sh.getLastRow() === 0) {
+  if (sh.getLastRow() === 0 || sh.getLastColumn() < TOP_COLS.length) {   // 새 탭이거나 열이 추가됐으면 머리줄을 다시 쓴다
     sh.getRange(1, 1, 1, TOP_COLS.length).setValues([TOP_COLS]).setFontWeight('bold').setBackground('#ffff00');
     sh.setFrozenRows(1);
   }
@@ -158,18 +163,20 @@ function writeTop10_(ss, s, d) {
   var start = sh.getLastRow() + 1;
   var values = rows.map(function (r) {
     return [d, r.rank, String(r.code), r.name, r.price, r.changePct, r.tradingValueEok,
-            yn_(r.foreign), yn_(r.institution), yn_(r.program), r.hit ? 'Y' : 'N', s.asOf];
+            yn_(r.foreign), yn_(r.institution), yn_(r.program), r.hit ? 'Y' : 'N', s.asOf,
+            r.sector || '', (r.tvRatio === null || r.tvRatio === undefined) ? '' : r.tvRatio];
   });
   sh.getRange(start, 3, values.length, 1).setNumberFormat('@');          // 종목코드 000660 의 앞자리 0 보존
   sh.getRange(start, 1, values.length, TOP_COLS.length).setValues(values);
   sh.getRange(start, 1, values.length, 1).setNumberFormat('yyyy-mm-dd');
   sh.getRange(start, 3, values.length, 1).setNumberFormat('@');
-  Logger.log('TOP10 기록: ' + s.date + ' ' + values.length + '줄');
+  Logger.log('거래대금 순위 기록: ' + s.date + ' ' + values.length + '줄');
 }
 
 /**
- * 한 번만(필요할 때) 실행: `TOP10보기` 탭을 만든다 — 가로 최근 10일 × 세로 1~10위 표, 맨 아래 신규 진입·이탈.
- * 어제 TOP10에 없던 종목은 주황 배경, 외국인·기관·프로그램이 모두 순매수(Hit)인 종목은 굵은 초록 글자.
+ * 한 번만(필요할 때) 실행: `TOP10보기` 탭을 만든다 — 가로 최근 10일 × 세로 1~TOP_N위 표, 맨 아래 신규 진입·이탈.
+ * TOP_N을 바꿨으면 다시 실행해야 표가 늘어난다(2026-12-01 이전 날짜는 11위 아래가 빈칸).
+ * 어제 순위표(TOP_N)에 없던 종목은 주황 배경, 외국인·기관·프로그램이 모두 순매수(Hit)인 종목은 굵은 초록 글자.
  * 데이터는 `거래대금TOP10` 탭에서 수식으로 읽으므로 새 날짜가 쌓이면 저절로 갱신된다.
  */
 function buildTop10View() {
@@ -183,27 +190,29 @@ function buildTop10View() {
   for (var c = 0; c < cols; c++) {
     var L = String.fromCharCode(66 + c);                 // B..K
     sh.getRange(L + '1').setFormula('=IFERROR(LARGE(UNIQUE(' + T + '$A$2:$A),COLUMNS($B$1:' + L + '$1)),"")').setNumberFormat('mm-dd');
-    for (var r = 2; r <= 11; r++) {
+    for (var r = 2; r <= TOP_N + 1; r++) {
       sh.getRange(L + r).setFormula('=IFERROR(INDEX(FILTER(' + T + '$D$2:$D,' + T + '$A$2:$A=' + L + '$1,' + T + '$B$2:$B=$A' + r + '),1),"")');
     }
   }
-  for (var k = 1; k <= 10; k++) sh.getRange('A' + (k + 1)).setValue(k);
-  sh.getRange('A13').setValue('오늘 신규 진입');
-  sh.getRange('B13').setFormula('=IF($C$1="","-",IFERROR(TEXTJOIN(", ",TRUE,FILTER($B$2:$B$11,$B$2:$B$11<>"",ARRAYFORMULA(ISNA(MATCH($B$2:$B$11,$C$2:$C$11,0))))),"-"))');
-  sh.getRange('A14').setValue('오늘 이탈');
-  sh.getRange('B14').setFormula('=IF($C$1="","-",IFERROR(TEXTJOIN(", ",TRUE,FILTER($C$2:$C$11,$C$2:$C$11<>"",ARRAYFORMULA(ISNA(MATCH($C$2:$C$11,$B$2:$B$11,0))))),"-"))');
+  for (var k = 1; k <= TOP_N; k++) sh.getRange('A' + (k + 1)).setValue(k);
+  var end = TOP_N + 1, newRow = TOP_N + 3, outRow = TOP_N + 4;   // 표 끝 행, 신규·이탈 행
+  var todayCol = '$B$2:$B$' + end, prevCol = '$C$2:$C$' + end;
+  sh.getRange('A' + newRow).setValue('오늘 신규 진입');
+  sh.getRange('B' + newRow).setFormula('=IF($C$1="","-",IFERROR(TEXTJOIN(", ",TRUE,FILTER(' + todayCol + ',' + todayCol + '<>"",ARRAYFORMULA(ISNA(MATCH(' + todayCol + ',' + prevCol + ',0))))),"-"))');
+  sh.getRange('A' + outRow).setValue('오늘 이탈');
+  sh.getRange('B' + outRow).setFormula('=IF($C$1="","-",IFERROR(TEXTJOIN(", ",TRUE,FILTER(' + prevCol + ',' + prevCol + '<>"",ARRAYFORMULA(ISNA(MATCH(' + prevCol + ',' + todayCol + ',0))))),"-"))');
   sh.getRange('A1:K1').setFontWeight('bold').setBackground('#ffff00');
-  sh.getRange('A13:A14').setFontWeight('bold');
+  sh.getRange('A' + newRow + ':A' + outRow).setFontWeight('bold');
   sh.setFrozenRows(1);
   sh.setColumnWidth(1, 110);
   sh.setColumnWidths(2, cols, 110);
   var rules = [];
-  rules.push(SpreadsheetApp.newConditionalFormatRule()    // 어제 TOP10에 없던 신규 진입
-    .whenFormulaSatisfied('=AND(B2<>"",C$1<>"",COUNTIF(C$2:C$11,B2)=0)')
-    .setBackground('#ffd9a0').setRanges([sh.getRange('B2:J11')]).build());
+  rules.push(SpreadsheetApp.newConditionalFormatRule()    // 어제 순위표에 없던 신규 진입
+    .whenFormulaSatisfied('=AND(B2<>"",C$1<>"",COUNTIF(C$2:C$' + end + ',B2)=0)')
+    .setBackground('#ffd9a0').setRanges([sh.getRange('B2:J' + end)]).build());
   rules.push(SpreadsheetApp.newConditionalFormatRule()    // Hit(외·기·프 모두 순매수)
     .whenFormulaSatisfied('=COUNTIFS(INDIRECT("\'' + TOP_TAB + '\'!$A:$A"),B$1,INDIRECT("\'' + TOP_TAB + '\'!$D:$D"),B2,INDIRECT("\'' + TOP_TAB + '\'!$K:$K"),"Y")>0')
-    .setBold(true).setFontColor('#0b8043').setRanges([sh.getRange('B2:K11')]).build());
+    .setBold(true).setFontColor('#0b8043').setRanges([sh.getRange('B2:K' + end)]).build());
   sh.setConditionalFormatRules(rules);
   Logger.log('TOP10보기 탭을 만들었습니다');
 }

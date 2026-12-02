@@ -15,6 +15,7 @@
 ## 경로·스크립트
 - 키(저장소 밖, 출력·커밋 금지): `~/.config/jongbae/telegram_key`, `dart_key`. 백업: `~/.config/jongbae/backup/flow_check_log_20261112_1545.json`.
 - `flowcheck_pull.py` 서버 수급 기록 → data 브랜치 `data/flow_check.csv`(`--dry-run`, `--clean`). `flowcheck_report.py` 집계.
+- `build_volume_rank_history.py` → `volume_rank_history.json`(과거 거래대금 TOP20·업종·배수·반등별 업종 이동, 네이버 근사, §44-2). **둘 다 이 맥북 로컬에만 있고 커밋하지 않는다**(사용자 요청).
 - `build_crisis_history.py` → `crisis_history.json`. `build_semi_cycles.py` → `semi_cycles.json`(새 고점·회복 시 `peaks` 갱신 후 재실행).
 - 스케줄 작업: `flowcheck-pull-daily`(평일 20:30). `pbr-bps-reminder`는 소멸/정리 대상.
 
@@ -26,6 +27,7 @@
 
 ## 현재 설정·동작
 - 위기판: "내 포지션 시나리오" 제거. "반도체 사이클 참고" 카드(`/api/crisis/semis`) 있음. 약세장 유형 분류는 중단.
+- 시트 스냅샷 거래대금 순위는 TOP20 + 업종·거래대금배수(12/2 배포; 사이트·텔레는 TOP10). 목적은 반등 때 새로 올라오는 종목·종목군 포착(§44). 배포 후 사용자가 Apps Script에 새 `snapshot.gs` 붙여넣기.
 - 종베 거래대금 순위 Hit: 수급은 평일엔 통합(UN) 일별 오늘 행 우선, 값이 없거나 전부 0이면 가집계로 폴백(§40).
 - 수급 점검: 서버가 15:10·15:50·20:10에 수집, 메모리+`flow_check_log.json`(재시작 시 소멸). 중간 보고 ~11/25, 결론 ~12/9.
 - 한투 재무 API(손익·재무상태표)는 11/11부터 오류, 원인 미상(§38).
@@ -38,6 +40,6 @@
 
 ## 열린 일
 - 기록판 작업 커밋·push(21시 이후) 후 `/healthz` 커밋 확인.
-- 기록판: 11/20·11/23 하락 원인은 사용자 확인 대기(11/24 상승은 사용자 기록). 2022년 금리 인상일·CPI 발표일을 이슈로 넣을지는 미정.
+- 기록판: 2022년 금리 인상일·CPI 발표일을 이슈로 넣을지는 미정. (11/20·11/23 하락 원인 확인은 12/1 사용자가 하지 않기로 함.)
 - 11/12 post·final 기록이 data 브랜치에 들어갔는지 확인(`git fetch origin data` 후 `flowcheck_pull.py --dry-run`).
 - 맥북 분실 대비: push, 키 2개는 비밀번호 관리자에 따로 보관(텔레그램 키는 Render 환경변수에서 복구 가능, DART 키는 재발급 가능).

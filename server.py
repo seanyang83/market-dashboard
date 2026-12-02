@@ -737,7 +737,7 @@ def _fetch_market_breadth():
 
 # --- 거래대금 순위 TOP10 ---
 # KIS "거래량순위"[v1_국내주식-047] API, FID_BLNG_CLS_CODE="3"(거래금액순)으로
-# 거래대금 기준 정렬. 최대 30건까지 지원(다음 조회 불가)하므로 top10엔 충분.
+# 거래대금 기준 정렬. 최대 30건까지 지원(다음 조회 불가) — 사이트·텔레는 TOP10, 시트 스냅샷은 TOP20을 쓴다.
 #
 # 이 TR은 공식 문서상 FID_COND_MRKT_DIV_CODE가 "J"(KRX)/"NX"(NXT)만 지원하고
 # "UN"(통합)은 빈 결과를 반환한다(program-trade-by-stock 등 다른 TR과 다름,
@@ -745,6 +745,7 @@ def _fetch_market_breadth():
 # 거래량을 합산한다. NXT 체결분을 빼먹으면 대형주(NXT 거래 비중이 큰 종목)일
 # 수록 실제보다 낮게 나온다(삼성전자 실측 대비 약 56%로 확인됨).
 VOLUME_RANK_CACHE_TTL = 20
+VOLUME_RANK_MAX = 20   # 캐시에 두는 최대 순위(시트 스냅샷 TOP20)
 _volume_rank_cache = {"data": None, "ts": 0}
 _volume_rank_cache_lock = threading.Lock()
 
@@ -774,12 +775,13 @@ def _fetch_volume_rank_rows(mrkt_div_code):
     return data.get("output") or []
 
 
-def _fetch_volume_rank():
+def _fetch_volume_rank(limit=10):
+    """거래대금 상위 limit개(기본 10: 사이트·텔레·수급 점검). 캐시는 합산 결과 전체를 두고 잘라서 준다."""
     now = time.time()
     with _volume_rank_cache_lock:
         cached = _volume_rank_cache["data"]
         if cached and now - _volume_rank_cache["ts"] < VOLUME_RANK_CACHE_TTL:
-            return cached
+            return cached[:limit]
 
     krx_rows = _fetch_volume_rank_rows("J")
     try:
@@ -808,7 +810,7 @@ def _fetch_volume_rank():
             entry["tr_pbmn"] += int(r.get("acml_tr_pbmn", 0) or 0)
             entry["vol"] += int(r.get("acml_vol", 0) or 0)
 
-    ranked = sorted(merged.items(), key=lambda kv: -kv[1]["tr_pbmn"])[:10]
+    ranked = sorted(merged.items(), key=lambda kv: -kv[1]["tr_pbmn"])[:VOLUME_RANK_MAX]
     result = []
     for i, (code, e) in enumerate(ranked, start=1):
         dir_ = SIGN_DIR.get(e["sign"], "flat")
@@ -826,7 +828,7 @@ def _fetch_volume_rank():
     with _volume_rank_cache_lock:
         _volume_rank_cache["data"] = result
         _volume_rank_cache["ts"] = now
-    return result
+    return result[:limit]
 
 
 # --- 거래대금 TOP10 종목의 수급 체크(외국인·기관·프로그램 순매수) ---
@@ -926,9 +928,40 @@ def _krx_regular_close(code, date):
     return res
 
 
+# 거래대금 배수 = 오늘 거래대금 ÷ 직전 20거래일 평균 (2026-12-01, 시트 스냅샷 TOP20용).
+# 네이버 일봉의 거래량×종가로 근사한다 — 과거 백필(build_volume_rank_history.py)과 같은 출처·같은 계산이라 서로 비교할 수 있다.
+# 한투 순위의 거래대금(KRX+NXT 실제값)과는 다를 수 있다. 오늘 행이 없거나 직전 기록이 10일 미만이면 None.
+TV_RATIO_DAYS = 20
+_tv_ratio_cache = {}   # (code, yyyymmdd) -> ratio
+_tv_ratio_lock = threading.Lock()
 
-def _fetch_volume_rank_flows():
-    rank = _fetch_volume_rank()
+
+def _naver_tv_ratio(code, date):
+    key = (code, date)
+    with _tv_ratio_lock:
+        if key in _tv_ratio_cache:
+            return _tv_ratio_cache[key]
+    start = (datetime.strptime(date, "%Y%m%d") - timedelta(days=50)).strftime("%Y%m%d")
+    url = f"{NAVER_SISEJSON_URL}?symbol={code}&requestType=1&startTime={start}&endTime={date}&timeframe=day"
+    req = urllib.request.Request(url, headers=NAVER_HEADERS)
+    with urllib.request.urlopen(req, timeout=10) as resp:
+        body = resp.read().decode("utf-8", errors="replace")
+    rows = [(str(r[0]), float(r[4]) * float(r[5])) for r in ast.literal_eval(body.strip().replace("null", "None"))[1:]
+            if r[4] and r[5] is not None]
+    if not rows or rows[-1][0] != date:
+        return None
+    prev = [tv for _, tv in rows[:-1]][-TV_RATIO_DAYS:]
+    prev = [tv for tv in prev if tv > 0]
+    if len(prev) < 10:
+        return None
+    ratio = round(rows[-1][1] / (sum(prev) / len(prev)), 2)
+    with _tv_ratio_lock:
+        _tv_ratio_cache[key] = ratio
+    return ratio
+
+
+def _fetch_volume_rank_flows(limit=10):
+    rank = _fetch_volume_rank(limit)
     key = tuple(r["code"] for r in rank)
     now = time.time()
     with _volume_rank_flows_lock:
@@ -5325,13 +5358,27 @@ def market_snapshot():
                 "topSectors": " · ".join(f"{r['name']} {r['aligned']}/{r['total']}" for r in by_ratio)}
 
     def volume_rank():
-        # 거래대금 TOP10(KRX+NXT 합산, ETF·ETN·관리종목·거래정지 제외, 우선주 포함). 외/기/프는 순매수 부호(+1/-1/0, 모르면 None).
-        rank = _fetch_volume_rank()
-        flows = (_fetch_volume_rank_flows().get("flows") or {})
+        # 거래대금 TOP20(KRX+NXT 합산, ETF·ETN·관리종목·거래정지 제외, 우선주 포함). 외/기/프는 순매수 부호(+1/-1/0, 모르면 None).
+        # 2026-12-01 TOP10→TOP20: 반등 때 11~20위에서 올라오는 종목을 잡으려고. 사이트·텔레 표시는 TOP10 그대로.
+        rank = _fetch_volume_rank(20)
+        flows = (_fetch_volume_rank_flows(20).get("flows") or {})
         sign = lambda v: None if v is None else (1 if v > 0 else -1 if v < 0 else 0)
         # 평일 15:40 이후엔 가격·등락률을 KRX 정규장 종가(15:30)로 고정 — 시간외 단일가로 움직이는 값 대신. 실패하면 순위 응답 값.
         kst = datetime.now(timezone.utc) + timedelta(hours=9)
         closes = {}
+        # 업종(네이버 세분 업종, 정배열 목록과 같은 맵 — 우선주는 보통주 코드로 찾음)·거래대금 배수. 실패해도 순위는 그대로 준다.
+        try:
+            sector_map = _align_sector_map()
+        except Exception as e:
+            sector_map = {}
+            out["errors"]["volumeRankSector"] = str(e)[:100]
+        def tv_ratio(r):
+            try:
+                return r["code"], _naver_tv_ratio(r["code"], kst.strftime("%Y%m%d"))
+            except Exception:
+                return r["code"], None
+        with ThreadPoolExecutor(max_workers=5) as ex:
+            ratios = dict(ex.map(tv_ratio, rank))
         if kst.weekday() < 5 and kst.hour * 60 + kst.minute >= 15 * 60 + 40 and rank:
             date = kst.strftime("%Y%m%d")
             def one(r):
@@ -5351,7 +5398,9 @@ def market_snapshot():
             rows.append({"rank": r["rank"], "code": r["code"], "name": r["name"], "price": price,
                          "changePct": round(pct, 2), "tradingValueEok": round(r["tradingValue"] / 1e8),
                          "foreign": sign(f.get("foreignQty")), "institution": sign(f.get("institutionQty")),
-                         "program": sign(f.get("programNetAmount")), "hit": bool(f.get("pass"))})
+                         "program": sign(f.get("programNetAmount")), "hit": bool(f.get("pass")),
+                         "sector": sector_map.get(r["code"]) or sector_map.get(r["code"][:5] + "0") or "",
+                         "tvRatio": ratios.get(r["code"])})
         return rows
 
     for name, fn in (("scores", scores), ("indices", indices), ("mdd", mdd), ("down20", flow), ("trading", trading), ("align", align),
