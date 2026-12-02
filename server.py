@@ -304,8 +304,47 @@ def _fetch_index_closes(symbol, days=40):
     return out
 
 
+# 2026-12-02: 금투협이 Render(해외) 요청에 응답하지 않는다(10초 시간 초과, 국내 맥에선 0.1초). 그래서 직접 짧게(4초) 묻고,
+# 실패하면 1시간 동안은 직접 시도 없이 맥(credit_pull.py, 평일 예약 작업)이 data 브랜치에 올린 CSV를 읽는다(저장소 공개, 30분 캐시).
+CREDIT_CSV_URL = "https://raw.githubusercontent.com/seanyang83/market-dashboard/data/data/credit.csv"
+KOFIA_DIRECT_TIMEOUT = 4
+KOFIA_DIRECT_RETRY = 3600
+_kofia_direct = {"bad_until": 0.0, "last_error": None}
+_credit_csv_cache = {"data": None, "ts": 0.0}
+
+
+def _credit_csv():
+    """{YYYYMMDD: {"kospi": 원, "kosdaq": 원}} - data 브랜치 data/credit.csv(단위 백만원)."""
+    now = time.time()
+    with _market_extra_lock:
+        if _credit_csv_cache["data"] and now - _credit_csv_cache["ts"] < CREDIT_CACHE_TTL:
+            return _credit_csv_cache["data"]
+    req = urllib.request.Request(CREDIT_CSV_URL, headers={"User-Agent": "Mozilla/5.0"})
+    with urllib.request.urlopen(req, timeout=10) as resp:
+        lines = resp.read().decode("utf-8").splitlines()
+    out = {}
+    for line in lines[1:]:
+        p = line.split(",")
+        if len(p) >= 3 and p[0].isdigit():
+            out[p[0]] = {"kospi": int(p[1]) * 1_000_000, "kosdaq": int(p[2]) * 1_000_000}
+    with _market_extra_lock:
+        _credit_csv_cache.update(data=out, ts=now)
+    return out
+
+
 def _kofia_credit_range(start, end):
-    """{YYYYMMDD: {"kospi": 원, "kosdaq": 원}} - start~end(datetime) 구간. 구간이 길면 응답이 잘려서 호출 쪽이 90일 안팎으로 나눠 부른다."""
+    """{YYYYMMDD: {"kospi": 원, "kosdaq": 원}} - start~end(datetime) 구간. 금투협 직접 → 실패 시 data 브랜치 CSV."""
+    if time.time() >= _kofia_direct["bad_until"]:
+        try:
+            return _kofia_credit_direct(start, end)
+        except Exception as e:
+            _kofia_direct.update(bad_until=time.time() + KOFIA_DIRECT_RETRY, last_error=str(e)[:100])
+    s, e = start.strftime("%Y%m%d"), end.strftime("%Y%m%d")
+    return {d: v for d, v in _credit_csv().items() if s <= d <= e}
+
+
+def _kofia_credit_direct(start, end):
+    """금투협 FreeSIS 직접 조회. 구간이 길면 응답이 잘려서 호출 쪽이 90일 안팎으로 나눠 부른다."""
     body = json.dumps({"dmSearch": {
         "tmpV40": "1000000", "tmpV41": "1", "tmpV1": "D",
         "tmpV45": start.strftime("%Y%m%d"), "tmpV46": end.strftime("%Y%m%d"),
@@ -315,7 +354,7 @@ def _kofia_credit_range(start, end):
         "Content-Type": "application/json", "User-Agent": "Mozilla/5.0",
         "Referer": "https://freesis.kofia.or.kr/", "Origin": "https://freesis.kofia.or.kr",
     })
-    with urllib.request.urlopen(req, timeout=10) as resp:
+    with urllib.request.urlopen(req, timeout=KOFIA_DIRECT_TIMEOUT) as resp:
         data = json.loads(resp.read())
     out = {}
     for r in data.get("ds1") or []:
@@ -985,149 +1024,6 @@ def _fetch_volume_rank_flows(limit=10):
     with _volume_rank_flows_lock:
         _volume_rank_flows_cache.update(data=data, ts=now, key=key)
     return data
-
-
-# --- 장중 가집계 수급 정확도 검증용 기록 (2026-11-10) ---
-# 종베의 장중 외국인·기관 수급(한투 가집계, KRX 정규장 기준)이 키움(통합)·확정값과 얼마나 맞는지 쌓아 보려고,
-# 15:10(est: 가집계)·15:50(post: 일별 통합 오늘 행)·20:10(final: NXT 마감 뒤 같은 행)에 거래대금 상위 10종목 +
-# NXT 거래가 큰 하이닉스·삼성전자의 외국인·기관 순매수 수량을 한 줄씩 돌려준다. 저장은 GitHub Actions
-# (flow-check-log.yml)가 data 브랜치 data/flow_check.csv에 붙인다(Render 무료 서버는 파일이 사라짐).
-FLOW_CHECK_EXTRA = (("000660", "SK하이닉스"), ("005930", "삼성전자"))
-FLOW_CHECK_SLOTS = ("est", "post", "final")
-
-
-def _flow_estimate_row(code):
-    """한투 가집계의 가장 늦은 구간 -> (외국인, 기관, 구간번호). 없으면 None."""
-    data = kis_get("/uapi/domestic-stock/v1/quotations/investor-trend-estimate", "HHPTJ04160200",
-                   {"MKSC_SHRN_ISCD": code})
-    rows = data.get("output2") or []
-    if not rows:
-        return None
-    latest = max(rows, key=lambda r: int(r.get("bsop_hour_gb", 0) or 0))
-    return (int(latest.get("frgn_fake_ntby_qty", 0)), int(latest.get("orgn_fake_ntby_qty", 0)),
-            str(latest.get("bsop_hour_gb")))
-
-
-def build_flow_check_rows(slot, codes=None):
-    """-> {"date","time","rows":[{slot,code,name,foreign,inst,checkpoint}]}. codes 없으면 현재 거래대금 TOP10+기본 2종목.
-    한 종목이 실패하면 그 줄은 foreign/inst를 비워 둔다(나중에 '값 없음'으로 따로 센다)."""
-    if slot not in FLOW_CHECK_SLOTS:
-        raise ValueError("slot must be est|post|final")
-    names = {}
-    if not codes:
-        rank = _fetch_volume_rank()
-        codes = [r["code"] for r in rank]
-        names = {r["code"]: r.get("name") for r in rank}
-    for c, n in FLOW_CHECK_EXTRA:
-        if c not in codes:
-            codes = list(codes) + [c]
-        names.setdefault(c, n)
-
-    def one(code):
-        row = {"slot": slot, "code": code, "name": names.get(code) or "", "foreign": "", "inst": "", "checkpoint": ""}
-        try:
-            if slot == "est":
-                got = _flow_estimate_row(code)
-                if got:
-                    row["foreign"], row["inst"], row["checkpoint"] = got
-            else:
-                today = _kst_now().strftime("%Y%m%d")
-                entry = _investor_today_fetch(code)   # 캐시를 거치지 않고 새로 받는다
-                r = entry["row"]
-                if r and entry["date"] == today:
-                    row["foreign"] = int(r.get("frgn_ntby_qty", 0))
-                    row["inst"] = int(r.get("orgn_ntby_qty", 0))
-                    row["checkpoint"] = "daily"
-        except Exception as e:
-            row["checkpoint"] = "error:" + str(e)[:40].replace(",", " ")
-        return row
-
-    from concurrent.futures import ThreadPoolExecutor
-    with ThreadPoolExecutor(max_workers=5) as ex:
-        rows = list(ex.map(one, codes))
-    now = _kst_now()
-    return {"date": now.strftime("%Y-%m-%d"), "time": now.strftime("%H:%M:%S"), "rows": rows}
-
-
-# --- 수급 점검 서버 수집 (2026-11-11) ---
-# GitHub Actions cron 이 7~8시간 늦게 돌아(11/10: 15:10 예약이 23:46에 실행, 확정치는 자정 뒤라 빈 값) 정시 기록이 불가능해서
-# 서버가 직접 15:10 est · 15:50 post · 20:10 final 에 수집한다. 결과는 메모리 + 파일(flow_check_log.json)에 쌓고
-# GET /api/ops/flow-check-log?key= 로 내려준다 — 저장소 data 브랜치로 옮기는 건 flowcheck_pull.py(사용자 PC에서 실행).
-# 주의: Render 파일은 배포·재시작 때 사라지므로 점검 기간에는 장중(15~21시) 배포를 피하고 저녁마다 flowcheck_pull.py 로 가져간다.
-FLOW_SLOT_TIMES = {"est": (15 * 60 + 10, 15 * 60 + 40), "post": (15 * 60 + 50, 17 * 60), "final": (20 * 60 + 10, 21 * 60 + 30)}  # (목표, 마감) KST 분
-FLOW_LOG_MAX_DAYS = 40
-FLOW_LOG_PATH = os.environ.get("FLOW_CHECK_LOG_PATH") or os.path.join(os.path.dirname(os.path.abspath(__file__)), "flow_check_log.json")
-_flowlog = {"rows": [], "tries": {}, "lastRun": None, "bootAt": None}
-_flowlog_lock = threading.Lock()
-
-
-def _flowlog_load():
-    try:
-        with open(FLOW_LOG_PATH, encoding="utf-8") as f:
-            d = json.load(f)
-        with _flowlog_lock:
-            _flowlog["rows"] = list(d.get("rows") or [])
-    except (OSError, ValueError):
-        pass
-
-
-def _flowlog_save():
-    with _flowlog_lock:
-        data = {"rows": _flowlog["rows"]}
-    tmp = FLOW_LOG_PATH + ".tmp"
-    try:
-        with open(tmp, "w", encoding="utf-8") as f:
-            json.dump(data, f, ensure_ascii=False, separators=(",", ":"))
-        os.replace(tmp, FLOW_LOG_PATH)
-    except OSError as e:
-        print(f"flow log save error: {e}")
-
-
-def _flowlog_has(date, slot):
-    with _flowlog_lock:
-        return any(r["date"] == date and r["slot"] == slot and r.get("foreign") not in ("", None) for r in _flowlog["rows"])
-
-
-def _flowlog_run(slot, now):
-    """한 슬롯을 수집해 저장. 값이 하나라도 들어오면 True(= 이 슬롯은 끝), 전부 비면 False(다음 주기에 재시도)."""
-    date = now.strftime("%Y-%m-%d")
-    codes = None
-    if slot != "est":   # 순위가 바뀌어도 같은 종목끼리 비교하도록 est 때의 종목을 그대로 쓴다
-        with _flowlog_lock:
-            codes = [r["code"] for r in _flowlog["rows"] if r["date"] == date and r["slot"] == "est"] or None
-    snap = build_flow_check_rows(slot, codes)
-    rows = [{"date": snap["date"], "slot": slot, "time": snap["time"], "code": r["code"], "name": r["name"],
-             "foreign": r["foreign"], "inst": r["inst"], "checkpoint": r["checkpoint"]} for r in snap["rows"]]
-    ok = any(r["foreign"] not in ("", None) for r in rows)
-    if ok:
-        keep_from = (now - timedelta(days=FLOW_LOG_MAX_DAYS)).strftime("%Y-%m-%d")
-        with _flowlog_lock:
-            old = [r for r in _flowlog["rows"] if not (r["date"] == date and r["slot"] == slot) and r["date"] >= keep_from]
-            _flowlog["rows"] = old + rows
-        _flowlog_save()
-    return ok, len(rows)
-
-
-def _flowcheck_scheduler():
-    _flowlog["bootAt"] = _kst_now().strftime("%m-%d %H:%M")
-    while True:
-        try:
-            now = _kst_now()
-            mins = now.hour * 60 + now.minute
-            if now.weekday() < 5 and KIS_APP_KEY and KIS_APP_SECRET:
-                for slot, (start, end) in FLOW_SLOT_TIMES.items():
-                    date = now.strftime("%Y-%m-%d")
-                    key = (date, slot)
-                    if start <= mins <= end and _flowlog["tries"].get(key, 0) < 4 and not _flowlog_has(date, slot) and is_krx_trading_day():
-                        _flowlog["tries"][key] = _flowlog["tries"].get(key, 0) + 1
-                        ok, n = _flowlog_run(slot, now)
-                        _flowlog["lastRun"] = "%s %s %s %s(%d줄)" % (date, now.strftime("%H:%M:%S"), slot, "ok" if ok else "값없음", n)
-                        if not ok:
-                            time.sleep(60)   # 값이 비면 1분 뒤 다시(최대 4번)
-        except Exception as e:
-            print(f"flowcheck scheduler error: {e}")
-            _flowlog["lastRun"] = "error: " + str(e)[:80]
-        time.sleep(20)
 
 
 # --- 종목 BPS 밸류에이션 (종베 종목 패널 "참고: BPS 밸류에이션", 2026-11-11) ---
@@ -2963,10 +2859,6 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             self.handle_crisis()
         elif self.path.startswith("/api/ops/score-snapshot"):
             self.handle_ops_score_snapshot()
-        elif urllib.parse.urlparse(self.path).path == "/api/ops/flow-check-log":
-            self.handle_ops_flow_check_log()
-        elif self.path.startswith("/api/ops/flow-check"):
-            self.handle_ops_flow_check()
         elif self.path.startswith("/api/ops/stock-flow"):
             self.handle_ops_stock_flow()
         elif self.path.startswith("/api/ops/regime"):
@@ -3502,38 +3394,6 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             self.send_json(200, {"ok": True, "row": row})
         except Exception as e:
             self.send_json(502, {"error": str(e)})
-
-    def handle_ops_flow_check(self):
-        # 장중 가집계 수급 정확도 기록용(GitHub Actions flow-check-log.yml이 호출). ?slot=est|post|final[&codes=000660,005930]
-        if not TELEGRAM_SUMMARY_KEY or self.query_param("key") != TELEGRAM_SUMMARY_KEY:
-            self.send_json(403, {"error": "forbidden"})
-            return
-        if not is_krx_trading_day():
-            self.send_json(200, {"ok": True, "skipped": "market_holiday"})
-            return
-        if not KIS_APP_KEY or not KIS_APP_SECRET:
-            self.send_json(503, {"error": "KIS API 키가 설정되지 않았습니다"})
-            return
-        try:
-            slot = self.query_param("slot") or ""
-            raw = self.query_param("codes") or ""
-            codes = [c for c in raw.split(",") if re.fullmatch(r"[0-9A-Z]{6}", c)] or None
-            self.send_json(200, {"ok": True, **build_flow_check_rows(slot, codes)})
-        except ValueError as e:
-            self.send_json(400, {"error": str(e)})
-        except Exception as e:
-            self.send_json(502, {"error": str(e)[:200]})
-
-    def handle_ops_flow_check_log(self):
-        # 서버가 정시에 쌓은 수급 점검 기록(flow_check_log.json). flowcheck_pull.py 가 가져가 data 브랜치 CSV 에 합친다. ?since=YYYY-MM-DD
-        if not TELEGRAM_SUMMARY_KEY or self.query_param("key") != TELEGRAM_SUMMARY_KEY:
-            self.send_json(403, {"error": "forbidden"})
-            return
-        since = self.query_param("since") or ""
-        with _flowlog_lock:
-            rows = [r for r in _flowlog["rows"] if r["date"] >= since]
-        self.send_json(200, {"ok": True, "rows": rows, "bootAt": _flowlog["bootAt"], "lastRun": _flowlog["lastRun"],
-                             "slotTimes": {k: "%02d:%02d" % (v[0] // 60, v[0] % 60) for k, v in FLOW_SLOT_TIMES.items()}})
 
     def handle_ops_valuation(self):
         # 점검용: 한투 종목추정실적 원본 응답 확인(?code=000660). 화면 API는 로그인이 필요해서 키(TELEGRAM_SUMMARY_KEY)로 보호되는 주소를 따로 둔다.
@@ -5507,8 +5367,6 @@ if __name__ == "__main__":
     threading.Thread(target=_regime_scheduler, daemon=True).start()
     threading.Thread(target=_breadth_scheduler, daemon=True).start()
     threading.Thread(target=_align_scheduler, daemon=True).start()
-    _flowlog_load()
-    threading.Thread(target=_flowcheck_scheduler, daemon=True).start()
     with Server((HOST, PORT), Handler) as httpd:
         print(f"Serving dashboard on http://{HOST}:{PORT}")
         httpd.serve_forever()
