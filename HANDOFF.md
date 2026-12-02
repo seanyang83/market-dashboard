@@ -893,3 +893,9 @@ Render 유료 인스턴스(항상 켜짐) + 서버 안 스케줄러로 모든 �
   - **반도체 쏠림**: TOP20 거래대금 중 반도체 비중 2025-03 28% → 2026-06 76% → 2026-12 77%. 비중 기반 지표가 반도체에 눌려 둔해지므로 페이지에서는 "반도체 제외 비중"이나 업종별 종목 수도 같이 볼 것(미구현).
   - 2026-12-01 기준: 2026-11-25 저점(-33.7%) 뒤 4일, 이동률 9.6%(하위 10% 수준)·신규 1종목·기존 주도 83% — 기존 주도 중심. 해석·매매 판단은 하지 않는다.
 - 다음 단계(논의만): 페이지(변화 지표: 신규 종목 수·기존 주도 비중·업종 이동률 + 코스피, 신규 진입 표, 업종 비중 이동, 날짜×순위 그리드), 과거 반등기 백필로 기준선 정하기. 시트 → 페이지 연결은 Apps Script `doGet` JSON(키 확인) + 서버 캐시 안.
+
+## 45. 신용잔고 맥 중계 + 수급 점검 중지 (2026-12-02)
+- 증상: 종베 거래대금 표 신용잔고·MDD가 비었다. 운영 서버에서 금투협 FreeSIS 요청이 매번 `timed out`(10초), 같은 요청이 맥에서는 0.1초 — 금투협이 Render(해외) IP를 막은 것으로 추정(시작 시점 미상). 네이버 증시자금동향(sise_deposit)은 폐지(302)라 대체 출처 없음.
+- 고침: `_kofia_credit_range`가 금투협 직접(4초) → 실패하면 1시간 동안 직접 시도 없이 `data` 브랜치 `data/credit.csv`(raw.githubusercontent, 저장소 공개, 30분 캐시)를 읽는다. `_fetch_market_credit`·`_fetch_credit_ytd`·`_fetch_credit_window`(위기판) 모두 이 함수를 거친다.
+- `credit_pull.py`(맥): 금투협에서 최근 120일(`--full`은 2020-01-01~)을 받아 CSV에 합치고 임시 worktree로 data 브랜치에 push. 2026-12-02 첫 실행 1,702일(2020-01-02~2026-11-30). 예약 작업 `credit-pull-daily` 평일 09:13·19:13(Claude 앱이 켜져 있어야 돎, Auto 모드로 저장). 신용잔고는 T+1 공표(12/2 정오에 11/30까지).
+- 수급 점검(§36) 중지(사용자): 서버 `_flowcheck_scheduler`·`build_flow_check_rows`·`/api/ops/flow-check(-log)` 제거, `flowcheck_pull.py`·`flowcheck_report.py`·`.github/workflows/flow-check-log.yml` 삭제, data 브랜치 `data/flow_check.csv` 삭제(git 이력에는 남음), 예약 작업 `flowcheck-pull-daily` 삭제. 이 때문에 있던 **15~21시 push 금지 규칙도 삭제** — 이제 언제든 push.
