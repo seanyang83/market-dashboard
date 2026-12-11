@@ -59,4 +59,4 @@ date,slot,time,macro,stock,stock_code,stock_name,macro_sig,stock_sig
 2026-12-08,close,09:01,35,9,000660,SK하이닉스,tnx:G wti:G ndq:R btc:G kospiDir:R kospiMa:R kospiFlow:R,candle:Y usSector:R krSector:R ma:R program:R
 2026-12-09,close,07:04,54,67,000660,SK하이닉스,tnx:Y wti:R ndq:G btc:R kospiDir:G kospiMa:Y kospiFlow:O,candle:G usSector:R krSector:G ma:Y
 2026-12-10,close,10:06,60,92,000660,SK하이닉스,tnx:G wti:R ndq:R btc:R kospiDir:G kospiMa:G kospiFlow:G,candle:Y usSector:G krSector:G ma:G flow:G program:G
-2026-12-11,close,07:28,59,71,000660,SK하이닉스,tnx:G wti:G ndq:R btc:R kospiDir:G kospiMa:G kospiFlow:O,candle:Y usSector:R krSector:G ma:G
+2026-12-11,close,12:50,25,10,000660,SK하이닉스,tnx:G wti:G ndq:R btc:R kospiDir:R kospiMa:R kospiFlow:R,candle:R usSector:R krSector:R ma:R flow:Y program:R
