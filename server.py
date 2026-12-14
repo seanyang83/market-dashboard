@@ -2651,6 +2651,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             self.handle_ops_kis_income()
         elif self.path.startswith("/api/ops/kis-raw"):
             self.handle_ops_kis_raw()
+        elif self.path.startswith("/api/ops/dart-check"):
+            self.handle_ops_dart_check()
         elif self.path.startswith("/api/market/mdd"):
             try:
                 self.send_json(200, mdd_data())
@@ -3453,6 +3455,26 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             self.send_json(200, {"code": code, "date": date, "mkt": mkt, "bars": _fetch_day_minutes(code, date, mkt)})
         except Exception as e:
             self.send_json(502, {"error": str(e)})
+
+    def handle_ops_dart_check(self):
+        # 점검용: Render에서 OpenDART 접속·응답 시간 확인(키 보호). 키 값은 돌려주지 않는다.
+        if not TELEGRAM_SUMMARY_KEY or self.query_param("key") != TELEGRAM_SUMMARY_KEY:
+            self.send_json(403, {"error": "forbidden"})
+            return
+        out = {"hasKey": bool(leader.dart_key())}
+        t = time.time()
+        try:
+            d = leader._dart_get("company.json", {"corp_code": "00126380"})
+            out["company"] = {"status": d.get("status"), "message": d.get("message"), "sec": round(time.time() - t, 2)}
+        except Exception as e:
+            out["company"] = {"error": str(e)[:200], "sec": round(time.time() - t, 2)}
+        if self.query_param("corp") == "1":
+            t = time.time()
+            try:
+                out["corp"] = {"code": leader._dart_corp_code("005930"), "sec": round(time.time() - t, 2)}
+            except Exception as e:
+                out["corp"] = {"error": str(e)[:200], "sec": round(time.time() - t, 2)}
+        self.send_json(200, out)
 
     def handle_ops_kis_raw(self):
         # 운영/탐색용: 한투 시세 조회 API(읽기 전용 GET)를 그대로 호출해 원본 응답 앞부분을 돌려준다.
