@@ -233,8 +233,22 @@ def _dart_get(path, params, raw=False):
     return body if raw else json.loads(body)
 
 
+DART_CORP_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "dart_corp.json")
+_dart_corp_static = None
+
+
 def _dart_corp_code(code):
-    """종목코드 → DART 고유번호. 전체 목록(corpCode.xml, zip)을 하루 한 번 받아 상장사만 남긴다."""
+    """종목코드 → DART 고유번호. 저장소의 dart_corp.json(상장사만, 2026-12-14 생성)을 먼저 보고,
+    없는 종목(새로 상장 등)만 전체 목록(corpCode.xml, zip 약 30MB, Render에서 30초쯤)을 받아 하루 동안 둔다."""
+    global _dart_corp_static
+    if _dart_corp_static is None:
+        try:
+            with open(DART_CORP_FILE) as f:
+                _dart_corp_static = json.load(f)
+        except (OSError, ValueError):
+            _dart_corp_static = {}
+    if code in _dart_corp_static:
+        return _dart_corp_static[code]
     with _dart_corp_lock:
         if _dart_corp["map"] is None or time.time() - _dart_corp["at"] > 86400:
             body = _dart_get("corpCode.xml", {}, raw=True)

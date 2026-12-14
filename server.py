@@ -3474,6 +3474,13 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                 out["corp"] = {"code": leader._dart_corp_code("005930"), "sec": round(time.time() - t, 2)}
             except Exception as e:
                 out["corp"] = {"error": str(e)[:200], "sec": round(time.time() - t, 2)}
+        if self.query_param("hist"):
+            t = time.time()
+            try:
+                q, a = leader._fetch_dart_history(self.query_param("hist"))
+                out["hist"] = {"quarters": len(q), "annual": len(a), "from": q[0]["period"] if q else None, "sec": round(time.time() - t, 2)}
+            except Exception as e:
+                out["hist"] = {"error": str(e)[:200], "sec": round(time.time() - t, 2)}
         self.send_json(200, out)
 
     def handle_ops_kis_raw(self):
