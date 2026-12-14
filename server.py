@@ -3361,7 +3361,13 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             with ThreadPoolExecutor(max_workers=4) as ex:
                 futs = [ex.submit(_fetch_fred_series, sid, st) for sid, st in (("DGS2", "1999-01-01"), ("DFEDTAR", "1999-01-01"), ("DFEDTARU", "1999-01-01"), ("XTEXVA01KRM667S", "1998-01-01"))]
                 y2, tar, taru, exports = [f.result() for f in futs]
-            self.send_json(200, build_regime_monthly(closes, y2, tar, taru, exports, _kst_now().strftime("%Y-%m")))
+            out = build_regime_monthly(closes, y2, tar, taru, exports, _kst_now().strftime("%Y-%m"))
+            try:   # FOMC 결정·요약·점도표(fomc.json, 손으로 채움). 없어도 장세는 보여 준다
+                with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "fomc.json"), encoding="utf-8") as f:
+                    out["fomc"] = json.load(f)
+            except (OSError, ValueError):
+                out["fomc"] = None
+            self.send_json(200, out)
         except Exception as e:
             self.send_json(502, {"error": str(e)[:200]})
 

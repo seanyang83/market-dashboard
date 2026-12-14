@@ -10,12 +10,12 @@
     {"date": "2027-01-27", "time": "14:00", "type": "FOMC", "title": "FOMC 금리 결정 (30분 뒤 기자회견)", "imp": 2},
     {"date": "2027-02-11", "time": "08:30", "type": "CPI", "title": "1월 CPI·근원 CPI", "imp": 2},
     {"date": "2027-03-10", "time": "08:30", "type": "CPI", "title": "2월 CPI·근원 CPI", "imp": 2},
-    {"date": "2027-03-17", "time": "14:00", "type": "FOMC", "title": "FOMC 금리 결정 (30분 뒤 기자회견)", "imp": 2},
+    {"date": "2027-03-17", "time": "14:00", "type": "FOMC", "title": "FOMC 금리 결정·점도표 (30분 뒤 기자회견)", "imp": 2},
     {"date": "2027-04-28", "time": "14:00", "type": "FOMC", "title": "FOMC 금리 결정 (30분 뒤 기자회견)", "imp": 2},
-    {"date": "2027-06-09", "time": "14:00", "type": "FOMC", "title": "FOMC 금리 결정 (30분 뒤 기자회견)", "imp": 2},
+    {"date": "2027-06-09", "time": "14:00", "type": "FOMC", "title": "FOMC 금리 결정·점도표 (30분 뒤 기자회견)", "imp": 2},
     {"date": "2027-07-28", "time": "14:00", "type": "FOMC", "title": "FOMC 금리 결정 (30분 뒤 기자회견)", "imp": 2},
-    {"date": "2027-09-15", "time": "14:00", "type": "FOMC", "title": "FOMC 금리 결정 (30분 뒤 기자회견)", "imp": 2},
+    {"date": "2027-09-15", "time": "14:00", "type": "FOMC", "title": "FOMC 금리 결정·점도표 (30분 뒤 기자회견)", "imp": 2},
     {"date": "2027-10-27", "time": "14:00", "type": "FOMC", "title": "FOMC 금리 결정 (30분 뒤 기자회견)", "imp": 2},
-    {"date": "2027-11-17", "time": "14:00", "type": "FOMC", "title": "FOMC 금리 결정 (30분 뒤 기자회견)", "imp": 2}
+    {"date": "2027-11-17", "time": "14:00", "type": "FOMC", "title": "FOMC 금리 결정·점도표 (30분 뒤 기자회견)", "imp": 2}
   ]
 }
