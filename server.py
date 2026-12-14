@@ -4298,7 +4298,9 @@ def check_rsi_rule_alerts():
 # --- 정시 요약 / 점수 기록을 서버 안 스케줄러로 (Render 유료 인스턴스 = 항상 켜짐) ---
 # GitHub Actions 크론은 10~30분 늦거나 아예 안 도는 날이 있어서(2026-10-13 아침 요약 누락),
 # 서버가 직접 시각을 맞춘다. GitHub 크론은 백업으로 남겨두되, 이미 보낸 슬롯이면 서버가 건너뛴다.
-SUMMARY_SLOTS = ((9, 10), (12, 10), (15, 10), (17, 10), (19, 40))   # KST
+# 2026-12-14 사용자 요청으로 줄임: 12:10·17:10 삭제. 15:10은 15:00 종베 직전 알림(신호등·장세)을 합친 메시지,
+# 19:40은 점수·변화만 담은 짧은 메시지(build_dashboard_summary_text 참고).
+SUMMARY_SLOTS = ((9, 10), (15, 10), (19, 40))   # KST
 SCORE_LOG_SLOTS = {"1510": "close", "1940": "extended"}
 SUMMARY_WINDOW_MIN = 30     # 슬롯 시각 + 30분 안이면 그 슬롯으로 본다(재시작/지연 따라잡기)
 _summary_done = set()       # (YYYYMMDD, "HHMM") - 보냈거나 보내는 중
@@ -4466,7 +4468,9 @@ REGIME_RULES = {
 }
 # 장세 알림은 하루 두 번(2026-10-23 확정): 아침 08:40(전일 종가 기준 장세) + 오후 15:00(오늘 장중 코스피 기준 장세·신호등).
 # 장세 전환만 따로 보내던 알림은 없앴다(전환이 있으면 두 알림에 "🔔 장세 전환" 줄이 붙는다).
-REGIME_SLOTS = {"morning": (8 * 60 + 40, 9 * 60 + 10), "pre": (15 * 60, 15 * 60 + 30)}
+# 2026-12-14: 15:00 "pre" 알림은 15:10 정시 요약에 합쳤다(스케줄에서 뺌, /api/ops/regime?kind=pre 확인용으로만 남김).
+# 아침 알림은 장세 한 줄만, 규칙 문구는 장세가 바뀐 날에만 붙인다.
+REGIME_SLOTS = {"morning": (8 * 60 + 40, 9 * 60 + 10)}
 _regime_done = set()
 _regime_lock = threading.Lock()
 
@@ -4600,8 +4604,9 @@ def build_regime_message(kind, info, today_live=None):
     lines.append(f"코스피 {info['close']:,.0f} · 60일 고점 {info['high']:,.0f} 대비 {info['drawdown']:+.1f}%")
     if today_live is not None and kind == "pre":
         lines.append(f"오늘 장중 {today_live['close']:,.0f} ({today_live['pct']:+.2f}%) · 고점 대비 {today_live['drawdown']:+.1f}%")
-    lines.append("")
-    lines.extend(_rules_lines(r))
+    if kind != "morning" or info["changed"]:   # 아침에는 매일 같은 규칙 문구를 반복하지 않는다(전환된 날만)
+        lines.append("")
+        lines.extend(_rules_lines(r))
     return "\n".join(lines)
 
 
@@ -5419,8 +5424,56 @@ def _compact_summary_lines(macro_lines, stock_lines):
     return [trim(l) for l in macro_lines], [trim(l) for l in stock_lines]
 
 
+def _jongbae_regime_lines():
+    """15:10 요약에 붙는 종베 직전 블록(예전 15:00 알림): 신호등 + 장세 한 줄. 장세가 바뀐 날만 규칙 문구까지."""
+    out = []
+    try:
+        state = jongbae_state()
+        if state:
+            out.append(f"🚦 종베 신호등 {state['emoji']} {state['label']}")
+    except Exception:
+        pass
+    try:
+        info = compute_regime(include_today=True)
+        r = info["regime"]
+        out.append(f"{REGIME_EMOJI[r]} {REGIME_LABEL[r]} · 60일 고점 대비 {info['drawdown']:+.1f}%")
+        if info["changed"]:
+            out.append(f"🔔 장세 전환: {REGIME_LABEL[info['prev']]} → {REGIME_LABEL[r]}")
+            out.append("")
+            out.extend(_rules_lines(r))
+    except Exception:
+        pass
+    return out
+
+
+def _score_delta(now_pct, base_pct):
+    if now_pct is None or base_pct is None:
+        return ""
+    d = now_pct - base_pct
+    return f" (15:10 대비 {d:+d}%p)" if d else " (15:10과 같음)"
+
+
+def build_short_summary_text(now, macro_pct, stock_pct, stock_name, macro_lines, stock_lines):
+    """19:40 짧은 요약: 점수(15:10 대비 변화) + 코스피·종목 가격 한 줄씩."""
+    base = _score_snap.get((now.strftime("%Y-%m-%d"), "close")) or {}
+    lines = [f"🌙 마감 요약 · {now.strftime('%m/%d %H:%M')}",
+             f"매크로 체크 {macro_pct}%" + _score_delta(macro_pct, base.get("macro"))]
+    if stock_pct is not None:
+        lines.append(f"종목체크({stock_name}) {stock_pct}%" + _score_delta(stock_pct, base.get("stock")))
+    kospi = next((l for l in macro_lines if "코스피 " in l and "순위" not in l and "수급" not in l and "🔺" not in l), None)
+    if kospi:
+        lines.append(kospi)
+    if stock_lines:
+        lines.append(stock_lines[0])
+    return "\n".join(lines)
+
+
 def build_dashboard_summary_text():
     now = datetime.now(timezone.utc) + timedelta(hours=9)
+    if now.hour == 19:
+        macro_pct, macro_lines, stock_pct, stock_name, stock_lines = _compute_scores()
+        macro_lines, stock_lines = _compact_summary_lines(macro_lines, stock_lines)
+        return build_short_summary_text(now, macro_pct, stock_pct, stock_name, macro_lines, stock_lines)
     macro_pct, macro_lines, stock_pct, stock_name, stock_lines = _compute_scores()
 
     macro_fire, stock_fire, fire_banner = _fire_tier(macro_pct, stock_pct)
@@ -5435,6 +5488,11 @@ def build_dashboard_summary_text():
     summary_lines.extend(_kospi_change_headline())
     if fire_banner:
         summary_lines.append(fire_banner)
+    if now.hour == 15:
+        jb = _jongbae_regime_lines()
+        if jb:
+            summary_lines.append("")
+            summary_lines.extend(jb)
 
     # 거래대금 순위는 KIS 호출이 두 번(KRX+NXT) 더 들어가는 무거운 섹션이라,
     # 하루 중 장 시작(09:10)과 마감 전(15:10) 체크포인트에만 같이 보낸다.
