@@ -112,6 +112,17 @@
   .rnow { font-size: 22px; font-weight: 800; margin-top: 2px; }
   .rnow small { font-size: 12px; color: var(--sub); font-weight: 400; margin-left: 6px; }
   .rwhy { font-size: 12.5px; color: var(--sub); line-height: 1.6; margin-top: 4px; }
+  .rfold { margin-top: 10px; border-top: 1px solid var(--border); padding-top: 8px; }
+  .rfold summary { cursor: pointer; font-size: 12.5px; color: var(--text); font-weight: 600; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; list-style: none; }
+  .rfold summary::-webkit-details-marker { display: none; }
+  .rfold summary::before { content: '▸'; color: var(--sub); margin-right: 2px; }
+  .rfold[open] summary::before { content: '▾'; }
+  .rchip { display: inline-flex; height: 20px; padding: 0 7px; cursor: default; font-size: 11px; }
+  .rar { color: var(--sub); font-size: 11px; font-weight: 400; }
+  .rstep { font-size: 12.5px; line-height: 1.55; padding: 7px 4px; border-bottom: 1px solid var(--border); }
+  .rstep:last-child { border-bottom: none; }
+  .rstep.on { background: var(--note-bg); }
+  .rstep div { color: var(--sub); margin-top: 2px; }
   .ryr { display: flex; align-items: center; gap: 8px; margin-top: 12px; font-size: 13px; font-weight: 700; }
   .ryr button { border: 1px solid var(--border); background: var(--card-bg); color: var(--text); border-radius: 999px; padding: 3px 10px; cursor: pointer; font-family: inherit; }
   .ryr button:disabled { opacity: .35; cursor: default; }
@@ -608,7 +619,13 @@
   }
 
   // ---------- 월별 장세(금융·실적·역금융·역실적) ----------
-  var REG = null, regYear = null, regSel = null;
+  var REG = null, regYear = null, regSel = null, regRotOpen = false, regGridOpen = false;
+  var RORDER = [
+    ['금융', '금리↓ 실적 바닥', '돈이 풀려 실적보다 먼저 지수가 오른다. 낙폭이 컸던 대형주와 금리에 민감한 업종이 먼저 반등한다. 상승 폭이 크고 빠르다.'],
+    ['실적', '금리↑ 완만 · 실적↑', '경기가 살아나 이익이 늘어난 업종이 지수를 끈다. 종목 간 차이가 커지고 기간이 가장 길다.'],
+    ['역금융', '금리↑ 빠름 · 실적 고점', '실적은 좋은데 긴축으로 돈이 빠진다. 좋은 실적이 주가에 잘 반영되지 않고 지수가 급하게 밀린다.'],
+    ['역실적', '금리↓ 시작 · 실적↓', '이익이 줄어 지수가 약하다. 금리 인하가 이어지면 바닥을 다지고 다시 금융장세로 넘어간다.']
+  ];
   var RCOL = { '금융': '#7dd3fc', '실적': '#86efac', '역금융': '#fdba74', '역실적': '#cbd5e1' };
   var RSHORT = { '금융': '금', '실적': '실', '역금융': '역금', '역실적': '역실' };
   function sgn(v, d) { return v == null ? '–' : (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v).toFixed(d == null ? 2 : d); }
@@ -669,10 +686,13 @@
     var h = '<div class="card"><h2>월별 장세<small>' + esc(REG.asOf.slice(5)) + ' 기준 · 수출 ' + esc((REG.exLast || '').replace('-', '.')) + '까지</small></h2>';
     h += '<div class="rnow">' + (sel.regime ? sel.regime + '장세' : '판정 없음') + '<small>' + sel.m.replace('-', '.') + (sel === last ? ' (이번 달)' : '') + (sel.prov ? ' · 잠정' : '') + '</small></div>';
     h += '<div class="rwhy">' + regWhy(sel) + '</div>';
+    h += '<details class="rfold" id="rrot"' + (regRotOpen ? ' open' : '') + '><summary>장세 순서 ' + RORDER.map(function (o) { return '<span class="rc rchip' + (o[0] === sel.regime ? ' sel' : '') + '" style="background:' + RCOL[o[0]] + '">' + o[0] + '</span>'; }).join('<span class="rar">→</span>') + '<span class="rar">→ 다시 금융</span></summary>' +
+      RORDER.map(function (o, i) { return '<div class="rstep' + (o[0] === sel.regime ? ' on' : '') + '"><b>' + (i + 1) + '. ' + o[0] + '장세</b> <span class="muted">' + o[1] + '</span><div>' + o[2] + '</div></div>'; }).join('') +
+      '<div class="rstep muted">실제로는 순서를 건너뛰거나(금융→역금융) 되돌아가기도 하고, 한 장세가 몇 년 가기도 한다.</div></details>';
     h += '<div class="ryr"><button id="rprev"' + (regYear <= y0 ? ' disabled' : '') + '>◀</button>' + regYear + '년<button id="rnext"' + (regYear >= y1 ? ' disabled' : '') + '>▶</button></div>';
     h += regChart(regYear);
-    // 전체 달력(최근 해가 위)
-    h += '<div class="rgrid"><span></span>';
+    // 전체 달력(최근 해가 위), 접힘
+    h += '<details class="rfold" id="rgrd"' + (regGridOpen ? ' open' : '') + '><summary>' + y0 + '년부터 전체 달력</summary><div class="rgrid"><span></span>';
     for (var mm = 1; mm <= 12; mm++) h += '<span class="mh">' + mm + '</span>';
     for (var y = y1; y >= y0; y--) {
       h += '<span class="yr' + (y === regYear ? ' on' : '') + '" data-y="' + y + '">' + y + '</span>';
@@ -682,7 +702,7 @@
         h += '<span class="rc' + (x.prov ? ' pv' : '') + (x.m === sel.m ? ' sel' : '') + '" data-m="' + k + '" style="background:' + RCOL[x.regime] + '" title="' + k + ' ' + x.regime + '장세">' + RSHORT[x.regime] + '</span>';
       }
     }
-    h += '</div>';
+    h += '</div></details>';
     // 장세별 과거 코스피(요약)
     var rows = ['금융', '실적', '역금융', '역실적'].map(function (r) {
       var st = REG.stats[r] || {};
@@ -692,6 +712,8 @@
     h += '<table><tr><th>장세 (2000~)</th><th>기간</th><th>그달 평균</th><th>3개월 후</th><th>6개월 후</th></tr>' + rows + '</table>';
     h += '<div class="note">금리: 미국 2년물 3개월 변화 ±' + REG.y2Thr + '%p 또는 연준 금리 변경(없으면 직전 방향 유지) · 실적: 한국 수출(달러) 전년 대비 3개월 평균이 3개월 전보다 나아졌는지 · 금리↓실적↑ 금융, 금리↑실적↑ 실적(연준 인상 중이면 역금융), 금리↑실적↓ 역금융, 금리↓실적↓ 역실적 · * 잠정</div></div>';
     $('reg').innerHTML = h;
+    $('rrot').addEventListener('toggle', function () { regRotOpen = $('rrot').open; });
+    $('rgrd').addEventListener('toggle', function () { regGridOpen = $('rgrd').open; });
     $('rprev').addEventListener('click', function () { regYear--; renderReg(); });
     $('rnext').addEventListener('click', function () { regYear++; renderReg(); });
     Array.prototype.forEach.call($('reg').querySelectorAll('.rc[data-m]'), function (el) { el.addEventListener('click', function () { regSel = el.getAttribute('data-m'); regYear = +regSel.slice(0, 4); renderReg(); }); });
