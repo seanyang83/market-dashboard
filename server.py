@@ -1651,6 +1651,98 @@ def build_us_cycle(closes, this_year):
     return {"asOf": ymd(ds[-1]), "thisYear": this_year, "curPos": pos_of(this_year), "fwd": fwd, "positions": positions, "upcoming": upcoming}
 
 
+# --- 기록판: 월별 장세(우라가미 4단계) ---
+# 금리 방향(미국 2년물 3개월 변화 ±0.25%p 또는 연준 목표금리 변경, 둘 다 없으면 직전 방향 유지)과
+# 실적 방향(한국 수출(달러, 계절조정) 전년 대비 3개월 평균이 3개월 전보다 나아졌는지)으로 판정한다.
+#   금리↓·실적↑ 금융장세 / 금리↑·실적↑ 실적장세(그 3개월 안에 연준이 올렸으면 역금융) / 금리↑·실적↓ 역금융장세 / 금리↓·실적↓ 역실적장세
+# 수출은 FRED 반영이 2~3개월 늦어, 아직 없는 달은 마지막 수출 값으로 판정하고 prov(잠정)로 표시한다.
+REGIME_Y2_THR = 0.25
+REGIME_NAMES = ("금융", "실적", "역금융", "역실적")
+
+
+def _ym_add(m, n):
+    y, mo = int(m[:4]), int(m[5:7]) - 1 + n
+    return "%04d-%02d" % (y + mo // 12, mo % 12 + 1)
+
+
+def build_regime_monthly(closes, y2, tar, taru, exports, today_ym):
+    y2m = {}
+    for d, v in y2:
+        y2m.setdefault(d[:7], []).append(v)
+    y2m = {k: sum(v) / len(v) for k, v in y2m.items()}   # 2년물 월평균
+    ffm = {}
+    for d, v in sorted(list(tar) + list(taru)):
+        ffm[d[:7]] = v   # 월말 목표금리(상단)
+    exm = {d[:7]: v for d, v in exports}
+    yoy = {m: exm[m] / exm[_ym_add(m, -12)] - 1 for m in exm if exm.get(_ym_add(m, -12))}
+    yoy3 = {m: sum(yoy[_ym_add(m, -i)] for i in range(3)) / 3 for m in yoy if all(_ym_add(m, -i) in yoy for i in range(3))}
+    km = {}
+    for d in sorted(closes):
+        km[d[:4] + "-" + d[4:6]] = closes[d]
+    ex_last = max(yoy3) if yoy3 else None
+    def ff_at(m):
+        k = m
+        for _ in range(24):
+            if k in ffm:
+                return ffm[k]
+            k = _ym_add(k, -1)
+        return None
+    out, rdir, m = [], None, "2000-01"
+    while m <= today_ym:
+        if m not in y2m:
+            m = _ym_add(m, 1)
+            continue
+        e, prov = m, False
+        if e not in yoy3 and ex_last and e > ex_last:
+            e, prov = ex_last, True
+        p3 = _ym_add(m, -3)
+        d2 = y2m[m] - y2m[p3] if p3 in y2m else None
+        f0, f3 = ff_at(m), ff_at(p3)
+        fch = (f0 - f3) if f0 is not None and f3 is not None else 0.0
+        if fch > 0 or (d2 is not None and d2 >= REGIME_Y2_THR):
+            rdir = 1
+        elif fch < 0 or (d2 is not None and d2 <= -REGIME_Y2_THR):
+            rdir = -1
+        elif rdir is None and d2 is not None:
+            rdir = 1 if d2 > 0 else -1   # 첫 달은 기준을 못 넘어도 2년물 변화 부호로 시작
+        emom = (yoy3[e] - yoy3[_ym_add(e, -3)]) if e in yoy3 and _ym_add(e, -3) in yoy3 else None
+        reg = None
+        if rdir is not None and emom is not None:
+            imp = emom > 0
+            if rdir < 0:
+                reg = "금융" if imp else "역실적"
+            else:
+                reg = "실적" if imp and fch <= 0 else "역금융"
+        prev_k = km.get(_ym_add(m, -1))
+        out.append({
+            "m": m, "regime": reg, "prov": prov, "rateDir": rdir,
+            "y2": round(y2m[m], 2), "y2chg": None if d2 is None else round(d2, 2),
+            "ff": f0, "ffchg": round(fch, 2),
+            "exYoy": round(yoy3[e] * 100, 1) if e in yoy3 else None, "exMom": None if emom is None else round(emom * 100, 1), "exMonth": e,
+            "kospi": km.get(m), "kret": round((km[m] / prev_k - 1) * 100, 1) if km.get(m) and prev_k else None,
+        })
+        m = _ym_add(m, 1)
+    # 장세별 그달·이후 3·6개월 코스피 등락 평균(지난 자료 요약, 예측 아님)
+    stats = {}
+    for r in REGIME_NAMES:
+        rows = [x for x in out if x["regime"] == r and not x["prov"]]
+        def avg(n):
+            vals = []
+            for x in rows:
+                a, b = km.get(x["m"]), km.get(_ym_add(x["m"], n))
+                if a and b and _ym_add(x["m"], n) < today_ym:
+                    vals.append(b / a - 1)
+            return (round(sum(vals) / len(vals) * 100, 1), round(sum(1 for v in vals if v > 0) / len(vals) * 100)) if vals else (None, None)
+        same = [x["kret"] for x in rows if x["kret"] is not None]
+        runs = sum(1 for i, x in enumerate(out) if x["regime"] == r and (i == 0 or out[i - 1]["regime"] != r))
+        a3, w3 = avg(3)
+        a6, w6 = avg(6)
+        stats[r] = {"months": len(rows), "runs": runs, "same": round(sum(same) / len(same), 1) if same else None,
+                    "f3": a3, "w3": w3, "f6": a6, "w6": w6}
+    return {"asOf": datetime.now(timezone.utc).astimezone(timezone(timedelta(hours=9))).strftime("%Y-%m-%d"),
+            "months": out, "stats": stats, "exLast": ex_last, "y2Thr": REGIME_Y2_THR}
+
+
 def build_rates(closes, tar, taru, y10, cpi, core, ndq=None):
     """미국 금리와 코스피. closes: {YYYYMMDD: 코스피 종가}, tar: FRED DFEDTAR(목표금리, ~2008-12-15), taru: DFEDTARU(목표 상단, 2008-12-16~),
     y10: FRED DGS10 [(YYYY-MM-DD, %)], ndq: FRED NASDAQCOM(나스닥 종합 일별 종가, 미국 현지 날짜, FRED 반영이 며칠 늦음) 또는 None, cpi·core: FRED CPIAUCSL·CPILFESL(계절조정 지수, 월별) -> 전년 동월 대비 %.
@@ -2633,6 +2725,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             self.handle_record_cycle()
         elif urllib.parse.urlparse(self.path).path == "/api/record/rates":
             self.handle_record_rates()
+        elif urllib.parse.urlparse(self.path).path == "/api/record/regime":
+            self.handle_record_regime()
         elif urllib.parse.urlparse(self.path).path == "/api/us-events":
             self.handle_us_events()
         elif self.path.startswith("/api/crisis"):
@@ -3229,6 +3323,18 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                 except Exception:
                     ndq = None
             self.send_json(200, build_rates(closes, tar, taru, y10, cpi, core, ndq))
+        except Exception as e:
+            self.send_json(502, {"error": str(e)[:200]})
+
+    def handle_record_regime(self):
+        """월별 장세(금융·실적·역금융·역실적): 미국 2년물·연준 목표금리와 한국 수출(FRED)로 판정, 코스피 월말 종가와 장세별 과거 등락 요약."""
+        try:
+            from concurrent.futures import ThreadPoolExecutor
+            closes = _fetch_index_closes("KOSPI", 10500)
+            with ThreadPoolExecutor(max_workers=4) as ex:
+                futs = [ex.submit(_fetch_fred_series, sid, st) for sid, st in (("DGS2", "1999-01-01"), ("DFEDTAR", "1999-01-01"), ("DFEDTARU", "1999-01-01"), ("XTEXVA01KRM667S", "1998-01-01"))]
+                y2, tar, taru, exports = [f.result() for f in futs]
+            self.send_json(200, build_regime_monthly(closes, y2, tar, taru, exports, _kst_now().strftime("%Y-%m")))
         except Exception as e:
             self.send_json(502, {"error": str(e)[:200]})
 

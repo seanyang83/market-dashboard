@@ -101,6 +101,20 @@
   .cyctog { cursor: pointer; padding: 13px 16px; user-select: none; }
   .cyctog:hover { border-color: var(--accent); }
   .lg:disabled { opacity: .4; cursor: default; }
+  .rgrid { display: grid; grid-template-columns: 34px repeat(12, 1fr); gap: 2px; margin-top: 10px; font-size: 10px; }
+  .rgrid .yr { color: var(--sub); font-size: 10.5px; align-self: center; cursor: pointer; }
+  .rgrid .yr.on { color: var(--text); font-weight: 700; }
+  .rgrid .mh { color: var(--sub); text-align: center; font-size: 10px; }
+  .rc { height: 20px; border-radius: 4px; display: flex; align-items: center; justify-content: center; cursor: pointer; color: #0f172a; font-weight: 600; font-size: 9.5px; }
+  .rc.pv { background-image: repeating-linear-gradient(135deg, rgba(255,255,255,.45) 0 3px, transparent 3px 6px); }
+  .rc.sel { outline: 2px solid var(--text); outline-offset: -1px; }
+  .rc.no { background: var(--note-bg); color: var(--sub); cursor: default; }
+  .rnow { font-size: 22px; font-weight: 800; margin-top: 2px; }
+  .rnow small { font-size: 12px; color: var(--sub); font-weight: 400; margin-left: 6px; }
+  .rwhy { font-size: 12.5px; color: var(--sub); line-height: 1.6; margin-top: 4px; }
+  .ryr { display: flex; align-items: center; gap: 8px; margin-top: 12px; font-size: 13px; font-weight: 700; }
+  .ryr button { border: 1px solid var(--border); background: var(--card-bg); color: var(--text); border-radius: 999px; padding: 3px 10px; cursor: pointer; font-family: inherit; }
+  .ryr button:disabled { opacity: .35; cursor: default; }
 </style>
 </head>
 <body>
@@ -110,6 +124,7 @@
     <div style="display:flex;gap:8px;"><a class="btn" href="/" style="text-decoration:none;">← 종베</a><a class="btn" href="/crisis" style="text-decoration:none;">위기판</a><button class="btn" id="refresh">새로고침</button></div>
   </header>
   <div id="iss"></div>
+  <div id="reg"></div>
   <div class="card cyctog" id="cyctog" role="button" tabindex="0" aria-expanded="false"><h2 style="margin:0"><span>미국 선거 사이클 <small id="cycsub">불러오는 중…</small></span><span id="cycch" style="font-size:14px;color:var(--sub)">▸</span></h2></div>
   <div id="cycbox" hidden><div id="cal"></div><div id="mid"></div></div>
   <div id="rate"></div>
@@ -592,8 +607,112 @@
     });
   }
 
-  $('refresh').addEventListener('click', function () { loadIss(); loadMid(); loadRate(); });
+  // ---------- 월별 장세(금융·실적·역금융·역실적) ----------
+  var REG = null, regYear = null, regSel = null;
+  var RCOL = { '금융': '#7dd3fc', '실적': '#86efac', '역금융': '#fdba74', '역실적': '#cbd5e1' };
+  var RSHORT = { '금융': '금', '실적': '실', '역금융': '역금', '역실적': '역실' };
+  function sgn(v, d) { return v == null ? '–' : (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v).toFixed(d == null ? 2 : d); }
+  function regWhy(x) {
+    if (!x) return '';
+    var fed = x.ffchg > 0 ? '연준 인상' : x.ffchg < 0 ? '연준 인하' : '연준 동결';
+    var rd = x.rateDir > 0 ? '금리↑' : x.rateDir < 0 ? '금리↓' : '';
+    return '<b>' + rd + '</b> 미국 2년물 ' + x.y2.toFixed(2) + '% (3개월 ' + sgn(x.y2chg) + '%p) · 기준금리 ' + (x.ff == null ? '–' : x.ff.toFixed(2) + '%') + ' (3개월 ' + fed + ')<br>' +
+      '<b>' + (x.exMom == null ? '' : x.exMom > 0 ? '실적↑' : '실적↓') + '</b> 한국 수출 전년 대비 ' + sgn(x.exYoy, 1) + '% (3개월 평균, ' + x.exMonth.replace('-', '.') + ') · 3개월 전보다 ' + sgn(x.exMom, 1) + '%p' +
+      (x.kospi ? '<br>코스피 월말 ' + fmt(x.kospi, 0) + (x.kret == null ? '' : ' (그달 ' + pct(x.kret) + ')') : '') +
+      (x.prov ? '<br><span style="color:var(--pend)">잠정: 이 달 수출이 아직 없어 ' + x.exMonth.replace('-', '.') + ' 값으로 판정</span>' : '');
+  }
+  function regChart(y) {
+    var ms = REG.months.filter(function (x) { return x.m.slice(0, 4) === String(y); });
+    if (!ms.length) return '';
+    var W = 360, H = 190, L = 30, R = 34, T = 8, B = 160, n = 12, cw = (W - L - R) / n;
+    var X = function (i) { return L + cw * i + cw / 2; };
+    var rmax = 0, rmin = 99, kmin = Infinity, kmax = 0;
+    ms.forEach(function (x) { [x.y2, x.ff].forEach(function (v) { if (v == null) return; if (v > rmax) rmax = v; if (v < rmin) rmin = v; }); if (x.kospi) { kmin = Math.min(kmin, x.kospi); kmax = Math.max(kmax, x.kospi); } });
+    rmax = Math.ceil(rmax * 2 + 0.5) / 2; rmin = Math.max(0, Math.floor(rmin * 2 - 0.5) / 2);
+    var YR = function (v) { return B - (v - rmin) / (rmax - rmin || 1) * (B - T); };
+    var kp = (kmax - kmin) * 0.1 || kmax * 0.05; kmin -= kp; kmax += kp;
+    var YK = function (v) { return B - (v - kmin) / (kmax - kmin) * (B - T); };
+    var g = '';
+    ms.forEach(function (x) {
+      var i = +x.m.slice(5) - 1;
+      g += '<rect x="' + (L + cw * i + 0.5).toFixed(1) + '" y="' + T + '" width="' + (cw - 1).toFixed(1) + '" height="' + (B - T) + '" fill="' + (x.regime ? RCOL[x.regime] : 'transparent') + '" opacity="' + (x.prov ? .3 : .5) + '"/>';
+      g += '<text x="' + X(i).toFixed(1) + '" y="' + (B + 12) + '" text-anchor="middle">' + (i + 1) + '월</text>';
+      if (x.regime) g += '<text x="' + X(i).toFixed(1) + '" y="' + (B + 24) + '" text-anchor="middle" style="font-weight:700;fill:var(--text)">' + RSHORT[x.regime] + (x.prov ? '*' : '') + '</text>';
+      if (x.ffchg && ms.indexOf(x) >= 0) { /* 연준 변경 표시는 아래에서 */ }
+    });
+    for (var v = rmin; v <= rmax + 1e-9; v += (rmax - rmin > 3 ? 1 : 0.5)) g += '<line x1="' + L + '" x2="' + (W - R) + '" y1="' + YR(v).toFixed(1) + '" y2="' + YR(v).toFixed(1) + '" stroke="var(--border)"/><text x="' + (L - 3) + '" y="' + (YR(v) + 3).toFixed(1) + '" text-anchor="end">' + v.toFixed(v % 1 ? 1 : 0) + '%</text>';
+    // 기준금리(계단), 2년물(선), 코스피(점선, 오른쪽 축)
+    var fs = '', y2p = [], kpp = [];
+    ms.forEach(function (x, k) {
+      var i = +x.m.slice(5) - 1;
+      if (x.ff != null) fs += (fs ? 'L' : 'M') + (L + cw * i).toFixed(1) + ' ' + YR(x.ff).toFixed(1) + 'L' + (L + cw * (i + 1)).toFixed(1) + ' ' + YR(x.ff).toFixed(1);
+      y2p.push(X(i).toFixed(1) + ',' + YR(x.y2).toFixed(1));
+      if (x.kospi) kpp.push(X(i).toFixed(1) + ',' + YK(x.kospi).toFixed(1));
+      var prev = REG.months[REG.months.indexOf(x) - 1];
+      if (prev && prev.ff != null && x.ff != null && x.ff !== prev.ff) g += '<text x="' + X(i).toFixed(1) + '" y="' + (YR(x.ff) + (x.ff > prev.ff ? -5 : 11)).toFixed(1) + '" text-anchor="middle" style="font-weight:700;fill:' + (x.ff > prev.ff ? 'var(--up)' : 'var(--blue)') + '">' + (x.ff > prev.ff ? '▲' : '▼') + '</text>';
+    });
+    g += '<path d="' + fs + '" fill="none" stroke="var(--text)" stroke-width="2"/>';
+    g += '<polyline points="' + y2p.join(' ') + '" fill="none" stroke="#7c3aed" stroke-width="1.8"/>';
+    if (kpp.length) g += '<polyline points="' + kpp.join(' ') + '" fill="none" stroke="var(--up)" stroke-width="1.5" stroke-dasharray="4 3"/>';
+    [kmin + kp, (kmin + kmax) / 2, kmax - kp].forEach(function (v) { if (isFinite(v)) g += '<text x="' + (W - R + 3) + '" y="' + (YK(v) + 3).toFixed(1) + '" style="fill:var(--up)">' + fmt(v, 0) + '</text>'; });
+    if (regSel && regSel.slice(0, 4) === String(y)) { var si = +regSel.slice(5) - 1; g += '<rect x="' + (L + cw * si + 0.5).toFixed(1) + '" y="' + T + '" width="' + (cw - 1).toFixed(1) + '" height="' + (B - T) + '" fill="none" stroke="var(--text)" stroke-width="1.5"/>'; }
+    return '<svg class="ch" id="regsv" viewBox="0 0 ' + W + ' ' + H + '">' + g + '</svg>' +
+      '<div class="legend" style="margin-top:4px"><span class="lg" style="cursor:default"><i style="background:var(--text);border-radius:0;height:2px"></i>미국 기준금리(상단)</span><span class="lg" style="cursor:default"><i style="background:#7c3aed;border-radius:0;height:2px"></i>미국 2년물</span><span class="lg" style="cursor:default"><i style="background:var(--up);border-radius:0;height:2px"></i>코스피(오른쪽)</span></div>';
+  }
+  function renderReg() {
+    if (!REG) return;
+    var ms = REG.months, last = ms[ms.length - 1], byM = {};
+    ms.forEach(function (x) { byM[x.m] = x; });
+    var y0 = +ms[0].m.slice(0, 4), y1 = +last.m.slice(0, 4);
+    if (regYear == null) regYear = y1;
+    var sel = byM[regSel] || last;
+    var h = '<div class="card"><h2>월별 장세<small>' + esc(REG.asOf.slice(5)) + ' 기준 · 수출 ' + esc((REG.exLast || '').replace('-', '.')) + '까지</small></h2>';
+    h += '<div class="rnow">' + (sel.regime ? sel.regime + '장세' : '판정 없음') + '<small>' + sel.m.replace('-', '.') + (sel === last ? ' (이번 달)' : '') + (sel.prov ? ' · 잠정' : '') + '</small></div>';
+    h += '<div class="rwhy">' + regWhy(sel) + '</div>';
+    h += '<div class="ryr"><button id="rprev"' + (regYear <= y0 ? ' disabled' : '') + '>◀</button>' + regYear + '년<button id="rnext"' + (regYear >= y1 ? ' disabled' : '') + '>▶</button></div>';
+    h += regChart(regYear);
+    // 전체 달력(최근 해가 위)
+    h += '<div class="rgrid"><span></span>';
+    for (var mm = 1; mm <= 12; mm++) h += '<span class="mh">' + mm + '</span>';
+    for (var y = y1; y >= y0; y--) {
+      h += '<span class="yr' + (y === regYear ? ' on' : '') + '" data-y="' + y + '">' + y + '</span>';
+      for (mm = 1; mm <= 12; mm++) {
+        var k = y + '-' + ('0' + mm).slice(-2), x = byM[k];
+        if (!x || !x.regime) { h += '<span class="rc no"></span>'; continue; }
+        h += '<span class="rc' + (x.prov ? ' pv' : '') + (x.m === sel.m ? ' sel' : '') + '" data-m="' + k + '" style="background:' + RCOL[x.regime] + '" title="' + k + ' ' + x.regime + '장세">' + RSHORT[x.regime] + '</span>';
+      }
+    }
+    h += '</div>';
+    // 장세별 과거 코스피(요약)
+    var rows = ['금융', '실적', '역금융', '역실적'].map(function (r) {
+      var st = REG.stats[r] || {};
+      var c = function (v, w) { return v == null ? '–' : '<span class="' + (v > 0 ? 'pos' : v < 0 ? 'neg' : '') + '">' + pct(v) + '</span>' + (w == null ? '' : '<span class="s2">상승 ' + w + '%</span>'); };
+      return '<tr><td><span class="rc" style="display:inline-flex;width:26px;height:16px;background:' + RCOL[r] + ';cursor:default">' + RSHORT[r] + '</span> ' + r + '</td><td>' + (st.months || 0) + '개월<span class="s2">' + (st.runs || 0) + '번</span></td><td>' + c(st.same) + '</td><td>' + c(st.f3, st.w3) + '</td><td>' + c(st.f6, st.w6) + '</td></tr>';
+    }).join('');
+    h += '<table><tr><th>장세 (2000~)</th><th>기간</th><th>그달 평균</th><th>3개월 후</th><th>6개월 후</th></tr>' + rows + '</table>';
+    h += '<div class="note">금리: 미국 2년물 3개월 변화 ±' + REG.y2Thr + '%p 또는 연준 금리 변경(없으면 직전 방향 유지) · 실적: 한국 수출(달러) 전년 대비 3개월 평균이 3개월 전보다 나아졌는지 · 금리↓실적↑ 금융, 금리↑실적↑ 실적(연준 인상 중이면 역금융), 금리↑실적↓ 역금융, 금리↓실적↓ 역실적 · * 잠정</div></div>';
+    $('reg').innerHTML = h;
+    $('rprev').addEventListener('click', function () { regYear--; renderReg(); });
+    $('rnext').addEventListener('click', function () { regYear++; renderReg(); });
+    Array.prototype.forEach.call($('reg').querySelectorAll('.rc[data-m]'), function (el) { el.addEventListener('click', function () { regSel = el.getAttribute('data-m'); regYear = +regSel.slice(0, 4); renderReg(); }); });
+    Array.prototype.forEach.call($('reg').querySelectorAll('.yr'), function (el) { el.addEventListener('click', function () { regYear = +el.getAttribute('data-y'); renderReg(); }); });
+    var sv = $('regsv');
+    if (sv) sv.addEventListener('click', function (ev) {
+      var r = sv.getBoundingClientRect(), xx = (ev.clientX - r.left) / r.width * 360, i = Math.floor((xx - 30) / ((360 - 64) / 12));
+      if (i < 0 || i > 11) return;
+      var k = regYear + '-' + ('0' + (i + 1)).slice(-2);
+      if (byM[k]) { regSel = k; renderReg(); }
+    });
+  }
+  function loadReg() {
+    apiGet('/api/record/regime').then(function (j) { REG = j; renderReg(); }).catch(function (e) {
+      REG = null; $('reg').innerHTML = '<div class="card"><h2>월별 장세</h2><div class="note warn">불러오지 못했습니다: ' + esc(e.message) + '</div></div>';
+    });
+  }
+
+  $('refresh').addEventListener('click', function () { loadIss(); loadReg(); loadMid(); loadRate(); });
   loadIss();
+  loadReg();
   loadMid();
   loadRate();
 })();
