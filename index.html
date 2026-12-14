@@ -128,6 +128,12 @@
   .down20-scale span { position: absolute; transform: translateX(-50%); }
   .down20-scale span:first-child { transform: translateX(-100%); }
   .down20-scale span:last-child { transform: translateX(0); }
+  .down20.compact { padding: 6px 12px; }
+  .down20.compact .down20-num { font-size: 16px; }
+  .down20.compact .down20-bar, .down20.compact .down20-scale, .down20.compact .meta-row { display: none; }
+  .down20.big { border-width: 2px; border-color: var(--tl-yellow); padding: 16px 16px 10px; }
+  .down20.big .down20-num { font-size: 34px; }
+  .down20.big .down20-badge { font-size: 14px; }
   .down20.hot .down20-badge { color: #fff; background: var(--tl-red); border-color: var(--tl-red); }
   .down20.hot .down20-bar i { background: var(--tl-red); opacity: 1; }
   .down20.hot2 .down20-badge { animation: down20Pulse 1.6s ease-in-out infinite; }
@@ -257,6 +263,16 @@
   .mv-table td small { display: block; font-weight: 600; font-size: 10.5px; }
   .mv-table td small.sub { color: var(--sub); }
   .mv-tabs { display: flex; gap: 6px; margin-top: 8px; }
+  /* 매크로 카드: 누르면 아래에 일봉(1·3·6개월·1년) */
+  .macro-card { cursor: pointer; }
+  .macro-card .meta-row { display: none; }
+  .macro-card.sel { border-color: var(--accent); }
+  .macro-more { color: var(--sub); font-weight: 400; }
+  .macro-detail { grid-column: 1 / -1; }
+  .mdd-head { cursor: pointer; margin-bottom: 0; }
+  .mdd-sum { font-size: 13px; color: var(--sub); font-variant-numeric: tabular-nums; text-align: right; }
+  .mdd-sum b { color: var(--text); }
+  .macro-periods .mv-tab.active { background: color-mix(in srgb, var(--accent) 12%, transparent); color: var(--text); border-color: color-mix(in srgb, var(--accent) 45%, transparent); }
   .mv-tab {
     flex: 1; padding: 6px 0; border-radius: 8px; border: 1px solid var(--border); background: transparent;
     color: var(--sub); font-size: 13px; font-weight: 700; cursor: pointer; font-family: inherit;
@@ -361,12 +377,11 @@
   </div>
 
   <div class="grid" id="macroGrid">
-    <div class="card card-compact">
+    <div class="card card-compact macro-card" data-key="tnx" role="button" tabindex="0" aria-label="미국채 10년 일봉 보기">
       <div class="card-head">
-        <div class="label">미국 10년물 국채금리 (US10Y)</div>
+        <div class="label">미국채 10년 <span class="macro-more">›</span></div>
         <span class="dot-wrap"><span class="weight" data-w="macro.tnx"></span><span class="signal-dot" id="tnxSignal"></span></span>
       </div>
-      <div class="sub-label">CBOE 10-Year Treasury Note Yield · ^TNX</div>
       <div class="price loading" id="tnxPrice">—</div>
       <div class="change-row flat" id="tnxChange"><span>불러오는 중</span></div>
       <canvas id="tnxChart"></canvas>
@@ -377,12 +392,11 @@
       <div class="error-msg" id="tnxError"></div>
     </div>
 
-    <div class="card card-compact">
+    <div class="card card-compact macro-card" data-key="wti" role="button" tabindex="0" aria-label="WTI 유가 일봉 보기">
       <div class="card-head">
-        <div class="label">WTI 원유 선물</div>
+        <div class="label">WTI 유가 <span class="macro-more">›</span></div>
         <span class="dot-wrap"><span class="weight" data-w="macro.wti"></span><span class="signal-dot" id="wtiSignal"></span></span>
       </div>
-      <div class="sub-label">NYMEX Crude Oil Futures · CL=F (USD/bbl)</div>
       <div class="price loading" id="wtiPrice">—</div>
       <div class="change-row flat" id="wtiChange"><span>불러오는 중</span></div>
       <canvas id="wtiChart"></canvas>
@@ -393,12 +407,11 @@
       <div class="error-msg" id="wtiError"></div>
     </div>
 
-    <div class="card card-compact">
+    <div class="card card-compact macro-card" data-key="ndq" role="button" tabindex="0" aria-label="나스닥 선물 일봉 보기">
       <div class="card-head">
-        <div class="label">나스닥 100 선물</div>
+        <div class="label">나스닥 선물 <span class="macro-more">›</span></div>
         <span class="dot-wrap"><span class="weight" data-w="macro.ndq"></span><span class="signal-dot" id="ndqSignal"></span></span>
       </div>
-      <div class="sub-label">Nasdaq 100 E-mini Futures · NQ=F</div>
       <div class="price loading" id="ndqPrice">—</div>
       <div class="change-row flat" id="ndqChange"><span>불러오는 중</span></div>
       <canvas id="ndqChart"></canvas>
@@ -409,12 +422,11 @@
       <div class="error-msg" id="ndqError"></div>
     </div>
 
-    <div class="card card-compact">
+    <div class="card card-compact macro-card" data-key="btc" role="button" tabindex="0" aria-label="비트코인 일봉 보기">
       <div class="card-head">
-        <div class="label">비트코인</div>
+        <div class="label">비트코인 <span class="macro-more">›</span></div>
         <span class="dot-wrap"><span class="weight" data-w="macro.btc"></span><span class="signal-dot" id="btcSignal"></span></span>
       </div>
-      <div class="sub-label">Bitcoin · BTC-USD</div>
       <div class="price loading" id="btcPrice">—</div>
       <div class="change-row flat" id="btcChange"><span>불러오는 중</span></div>
       <canvas id="btcChart"></canvas>
@@ -425,11 +437,20 @@
       <div class="error-msg" id="btcError"></div>
     </div>
 
+    <div class="card macro-detail" id="macroDetail" hidden>
+      <div class="card-head"><div class="label" id="macroDetailTitle">-</div><button class="collapse-btn" id="macroDetailClose" aria-label="일봉 닫기">✕</button></div>
+      <div class="mv-tabs macro-periods" role="tablist">
+        <button class="mv-tab" data-n="21">1개월</button><button class="mv-tab" data-n="63">3개월</button><button class="mv-tab" data-n="126">6개월</button><button class="mv-tab" data-n="252">1년</button>
+      </div>
+      <canvas id="macroDetailChart" class="chart-lg" style="height:200px;" role="img" aria-label="일봉 차트"></canvas>
+      <div class="legend" id="macroDetailLegend"></div>
+      <div class="error-msg" id="macroDetailError"></div>
+    </div>
+
     <div class="card card-index">
       <div class="card-head">
         <div class="label">코스피 지수</div>
       </div>
-      <div class="sub-label">KOSPI Composite Index · ^KS11</div>
       <div class="price loading" id="kospiPrice">—</div>
       <div class="price-row">
         <div class="change-row flat" id="kospiChange"><span>불러오는 중</span></div>
@@ -474,7 +495,7 @@
       </div>
       <div class="checklist-item">
         <div class="checklist-title-row">
-          <div class="checklist-title">당일 수급 추이 (누적 순매수, 억원 · KRX+NXT 통합)</div>
+          <div class="checklist-title">당일 수급 (억원)</div>
           <span class="dot-wrap"><span class="weight" data-w="macro.kospiFlow"></span><span class="signal-dot" id="kospiFlowSignal"></span></span>
         </div>
         <canvas id="kospiFlowTrendChart" class="chart-lg" style="height:170px;"></canvas>
@@ -483,7 +504,7 @@
       </div>
       <div class="checklist-item">
         <div class="checklist-title-row">
-          <div class="checklist-title">20 Down 지수 <span style="font-weight:400;color:var(--sub);font-size:12px;">· 코스피 종목 중 20일선 아래 비율</span></div>
+          <div class="checklist-title">20 Down 지수</div>
         </div>
         <div class="down20" id="down20Box">
           <div class="down20-top">
@@ -517,7 +538,6 @@
       </div>
       <div class="checklist-item">
         <div class="checklist-title">거래대금</div>
-        <div class="sub-label" style="margin-top:0; margin-bottom:6px;">당일 누적(실시간) · 전일 대비 증감</div>
         <div class="flow-row">
           <div class="flow-item">
             <span class="flow-label">코스피</span>
@@ -545,16 +565,16 @@
           <thead><tr><th>날짜</th><th>지수</th><th>거래대금</th><th>신용잔고</th></tr></thead>
           <tbody id="marketValueKosdaqBody"><tr><td colspan="4">불러오는 중</td></tr></tbody>
         </table>
-        <div class="sub-label" style="margin-top:6px;">지수 = 전일 대비 등락률 · 신용잔고 = 신용융자(금융투자협회, 하루 늦게 공표), 괄호 = 전일 대비 · ⚠(노란 칸) = 지수가 내린 날 신용잔고가 줄지 않음(반대매매 소진 전)</div>
       </div>
       <div class="error-msg" id="marketValueError"></div>
     </div>
 
     <div class="card card-index">
-      <div class="card-head">
-        <div class="label">MDD</div>
+      <div class="card-head mdd-head" id="mddToggle" role="button" tabindex="0" aria-expanded="false" aria-controls="mddBody">
+        <div class="label">MDD <span class="macro-more" id="mddArrow">›</span></div>
+        <span class="mdd-sum" id="mddSummary">-</span>
       </div>
-      <div class="sub-label">최대 낙폭 = 올해 고점 대비 가장 깊게 빠진 비율 · 선 = 매일의 올해 고점 대비 낙폭</div>
+      <div id="mddBody" hidden>
       <div class="mv-tabs" role="tablist">
         <button class="mv-tab mdd-tab active g1" data-market="kospi" role="tab" aria-selected="true">코스피</button>
         <button class="mv-tab mdd-tab g2" data-market="kosdaq" role="tab" aria-selected="false">코스닥</button>
@@ -562,12 +582,12 @@
       <canvas id="mddChart" class="chart-lg" role="img" aria-label="지수와 신용잔고의 올해 고점 대비 낙폭 선 그래프"></canvas>
       <div class="legend" id="mddLegend"></div>
       <div class="meta-row"><span id="mddNote">불러오는 중</span></div>
+      </div>
     </div>
   </div>
 
   <div class="card stock-panel">
     <div class="label">종목 체크리스트</div>
-    <div class="sub-label">종목명을 입력하면 테마·수급·이평선 상태로 종가베팅 여부를 판단합니다 (주요 대형주 위주로 테마 매칭 지원)</div>
     <div class="stock-search-row">
       <input type="text" id="stockQueryInput" placeholder="예: SK하이닉스" />
       <button class="refresh-btn" id="stockSearchBtn">조회</button>
@@ -720,8 +740,6 @@
     <button class="refresh-btn" id="volumeRankRefreshBtn">새로고침</button>
   </div>
   <div class="card">
-    <div class="sub-label">코스피·코스닥 통합 · 관리종목/거래정지/ETF·ETN 제외 · 실시간 당일 누적 거래대금 · 종목명 클릭 시 아래 체크리스트에 반영</div>
-    <div class="sub-label" style="margin-top:2px;">상 = 당일 상승 · 외 = 외국인 순매수 · 기 = 기관 순매수 · 프 = 프로그램 순매수 (✔ = +). 네 가지가 모두 ✔면 종목명이 빨갛게 바뀌고 Hit 표시가 붙습니다</div>
     <table class="rank-table">
       <thead>
         <tr><th>순위</th><th>종목명</th><th>현재가</th><th>등락률</th><th>거래대금</th></tr>
@@ -737,7 +755,6 @@
     <h2 class="section-title">5일선 근접 감시 종목</h2>
   </div>
   <div class="card">
-    <div class="sub-label">종목이 5일선 위에서 1% 이내로 가까워지면 텔레그램으로 알림 (09:00~20:00 장중, 5일선 아래에서 올라오는 경우는 제외)</div>
     <div class="stock-search-row">
       <input type="text" id="watchlistInput" placeholder="예: 삼성전자" />
       <button class="refresh-btn" id="watchlistAddBtn">추가</button>
@@ -1573,6 +1590,7 @@ function updateSignalSummary(signals) {
   renderSignalSummary(signalSummaryEl, signalSummaryDotsEl, signalSummaryTextEl, signals);
 }
 
+const DOWN20_BIG = 70;   // 이 비율(%) 이상이면 카드를 크게, 아래면 한 줄로
 async function updateDown20() {
   const box = document.getElementById("down20Box");
   try {
@@ -1582,17 +1600,20 @@ async function updateDown20() {
     document.getElementById("down20Fill").style.width = Math.min(100, r) + "%";
     const hot = r >= d.up1, hot2 = r >= d.up2;
     box.classList.toggle("hot", hot);
+    box.classList.toggle("compact", r < DOWN20_BIG);
+    box.classList.toggle("big", r >= DOWN20_BIG);
     box.classList.toggle("hot2", hot2);
     const badge = document.getElementById("down20Badge");
-    badge.textContent = hot2 ? `🔴 ${d.up2}% 이상 · 강한 20 Down` : hot ? `⚠ ${d.up1}% 이상 · 20 Down 알림 구간` : r <= d.down ? "20 Down 해제 구간" : "정상 범위";
-    const prev = d.prevRatio != null ? ` · 어제 마감 ${d.prevRatio.toFixed(1)}%` : "";
+    badge.textContent = hot2 ? `🔴 ${d.up2}% 이상 · 강한 20 Down` : hot ? `⚠ ${d.up1}% 이상 · 20 Down 알림 구간` : r <= d.down ? "해제 구간" : r >= DOWN20_BIG ? "주의" : "정상";
+    const prev = d.prevRatio != null ? ` · 어제 ${d.prevRatio.toFixed(1)}%` : "";
     document.getElementById("down20Note").textContent =
-      `${d.below}/${d.total}종목이 20일선 아래${prev} · ${d.asOf} 기준 · 텔레그램 알림: ${d.up1}%·${d.up2}% 이상 / ${d.down}% 이하 해제 (평일 09:05~14:55)`;
+      `${d.below}/${d.total}종목${prev} · ${d.asOf}`;
   } catch (e) {
-    box.classList.remove("hot", "hot2");
+    box.classList.remove("hot", "hot2", "big");
+    box.classList.add("compact");
     document.getElementById("down20Num").textContent = "-";
     document.getElementById("down20Badge").textContent = "계산 중";
-    document.getElementById("down20Note").textContent = "종목별 데이터를 모으는 중이거나 불러오지 못했습니다 (서버를 방금 켰다면 1~2분 걸립니다)";
+    document.getElementById("down20Note").textContent = "계산 중";
   }
 }
 
@@ -1717,6 +1738,23 @@ function renderMdd() {
     item(colCr, "신용잔고", cr, cr.lastDate === d.dates[d.dates.length - 1] ? "" : ` (${mddMD(cr.lastDate)})`);
 }
 
+function renderMddSummary() {
+  const el = document.getElementById("mddSummary");
+  if (!mddData) { el.textContent = "-"; return; }
+  const k = mddData.kospi.index, q = mddData.kosdaq.index;
+  el.innerHTML = `코스피 현재 <b>${mddPct(k.now)}</b> · MDD ${mddPct(k.mdd)}<br>코스닥 현재 <b>${mddPct(q.now)}</b> · MDD ${mddPct(q.mdd)}`;
+}
+
+function toggleMdd() {
+  const body = document.getElementById("mddBody"), head = document.getElementById("mddToggle");
+  body.hidden = !body.hidden;
+  head.setAttribute("aria-expanded", String(!body.hidden));
+  document.getElementById("mddArrow").textContent = body.hidden ? "›" : "⌄";
+  if (!body.hidden) renderMdd();   // 숨겨진 동안은 캔버스 폭이 0이라 펼칠 때 다시 그린다
+}
+document.getElementById("mddToggle").addEventListener("click", toggleMdd);
+document.getElementById("mddToggle").addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggleMdd(); } });
+
 document.querySelectorAll(".mdd-tab").forEach((b) => b.addEventListener("click", () => {
   mddMarket = b.dataset.market;
   try { localStorage.setItem("mddTab", mddMarket); } catch (e) { /* ignore */ }
@@ -1726,12 +1764,110 @@ document.querySelectorAll(".mdd-tab").forEach((b) => b.addEventListener("click",
 async function updateMdd() {
   try {
     mddData = await fetchJson("/api/market/mdd");
-    document.getElementById("mddNote").textContent = `${mddData.asOf} 기준 · 신용잔고는 하루 늦게 공표돼 지수보다 하루 짧음`;
-    renderMdd();
+    document.getElementById("mddNote").textContent = `${mddData.asOf} 기준`;
+    renderMddSummary();
+    if (!document.getElementById("mddBody").hidden) renderMdd();
   } catch (e) {
     if (!mddData) document.getElementById("mddNote").textContent = "MDD 데이터를 불러오지 못했습니다";
   }
 }
+
+
+// --- 매크로 카드 일봉: 카드를 누르면 아래 패널에 일봉 캔들 + 5·20·60일선. 야후 일봉 2년치를 받아 10분 캐시. ---
+const macroDaily = {};
+let macroSel = null;
+let macroN = 126;
+try { const n = +localStorage.getItem("macroDailyN"); if ([21, 63, 126, 252].includes(n)) macroN = n; } catch (e) { /* ignore */ }
+
+async function loadMacroDaily(key) {
+  const c = macroDaily[key];
+  if (c && Date.now() - c.t < 10 * 60 * 1000) return c.rows;
+  const r = await fetchSeries(SERIES[key].symbol, { range: "2y", interval: "1d" });
+  const q = r.indicators?.quote?.[0] || {};
+  const rows = (r.timestamp || []).map((t, i) => ({ t, o: q.open?.[i], h: q.high?.[i], l: q.low?.[i], c: q.close?.[i] }))
+    .filter((x) => [x.o, x.h, x.l, x.c].every((v) => v != null));
+  macroDaily[key] = { t: Date.now(), rows };
+  return rows;
+}
+
+function drawCandles(canvas, rows, n, decimals) {
+  const ctx = canvas.getContext("2d");
+  const dpr = window.devicePixelRatio || 1;
+  const w = canvas.clientWidth, h = canvas.clientHeight;
+  canvas.width = w * dpr; canvas.height = h * dpr;
+  ctx.scale(dpr, dpr);
+  ctx.clearRect(0, 0, w, h);
+  const closes = rows.map((r) => r.c);
+  const ma = (k) => closes.map((_, i) => (i + 1 < k ? null : closes.slice(i + 1 - k, i + 1).reduce((a, b) => a + b, 0) / k));
+  const from = Math.max(0, rows.length - n);
+  const view = rows.slice(from);
+  const lines = [[5, "--ma5"], [20, "--ma20"], [60, "--ma60"]].map(([k, v]) => ({ vals: ma(k).slice(from), color: cssVar(v) }));
+  if (view.length < 2) return;
+  const all = view.flatMap((r) => [r.h, r.l]).concat(lines.flatMap((l) => l.vals.filter((v) => v != null)));
+  const min = Math.min(...all), max = Math.max(...all), range = max - min || 1;
+  const padT = 6, padB = 16, padR = 4;
+  const Y = (v) => padT + (max - v) / range * (h - padT - padB);
+  const step = (w - padR) / view.length, bw = Math.max(1, step * 0.65);
+  const up = cssVar("--up"), dn = cssVar("--down");
+  view.forEach((r, i) => {
+    const x = i * step + step / 2, col = r.c >= r.o ? up : dn;
+    ctx.strokeStyle = col; ctx.fillStyle = col; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(x, Y(r.h)); ctx.lineTo(x, Y(r.l)); ctx.stroke();
+    const top = Y(Math.max(r.o, r.c)), bot = Y(Math.min(r.o, r.c));
+    ctx.fillRect(x - bw / 2, top, bw, Math.max(1, bot - top));
+  });
+  lines.forEach((l) => {
+    ctx.strokeStyle = l.color; ctx.lineWidth = 1.2; ctx.beginPath();
+    let started = false;
+    l.vals.forEach((v, i) => {
+      if (v == null) return;
+      const x = i * step + step / 2;
+      if (!started) { ctx.moveTo(x, Y(v)); started = true; } else ctx.lineTo(x, Y(v));
+    });
+    ctx.stroke();
+  });
+  const fmt = (v) => v.toLocaleString("en-US", { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
+  const md = (t) => { const d = new Date(t * 1000); return `${d.getMonth() + 1}/${d.getDate()}`; };
+  ctx.fillStyle = cssVar("--sub"); ctx.font = "10px sans-serif";
+  ctx.textAlign = "right"; ctx.fillText(fmt(max), w - 2, 10); ctx.fillText(fmt(min), w - 2, h - padB - 2);
+  ctx.textAlign = "left"; ctx.fillText(md(view[0].t), 0, h - 3);
+  ctx.textAlign = "right"; ctx.fillText(md(view[view.length - 1].t), w - 2, h - 3);
+}
+
+async function renderMacroDetail() {
+  const panel = document.getElementById("macroDetail");
+  document.querySelectorAll(".macro-card").forEach((c) => c.classList.toggle("sel", c.dataset.key === macroSel));
+  panel.hidden = !macroSel;
+  if (!macroSel) return;
+  const key = macroSel;
+  const card = document.querySelector(`.macro-card[data-key="${key}"]`);
+  document.getElementById("macroDetailTitle").textContent = card.querySelector(".label").firstChild.textContent.trim() + " 일봉";
+  panel.querySelectorAll(".macro-periods .mv-tab").forEach((b) => b.classList.toggle("active", +b.dataset.n === macroN));
+  document.getElementById("macroDetailLegend").innerHTML =
+    [["5일", "--ma5"], ["20일", "--ma20"], ["60일", "--ma60"]].map(([t, v]) => `<span><i class="dot" style="background:${cssVar(v)}"></i>${t}</span>`).join("");
+  const errEl = document.getElementById("macroDetailError");
+  errEl.textContent = "";
+  try {
+    const rows = await loadMacroDaily(key);
+    if (macroSel !== key) return;
+    const last = rows[rows.length - 1]?.c ?? 0;
+    drawCandles(document.getElementById("macroDetailChart"), rows, macroN, decimalsFor(SERIES[key], last));
+  } catch (e) {
+    errEl.textContent = "일봉을 불러오지 못했습니다";
+  }
+}
+
+document.querySelectorAll(".macro-card").forEach((card) => {
+  const toggle = () => { macroSel = macroSel === card.dataset.key ? null : card.dataset.key; renderMacroDetail(); };
+  card.addEventListener("click", toggle);
+  card.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggle(); } });
+});
+document.getElementById("macroDetailClose").addEventListener("click", () => { macroSel = null; renderMacroDetail(); });
+document.querySelectorAll(".macro-periods .mv-tab").forEach((b) => b.addEventListener("click", () => {
+  macroN = +b.dataset.n;
+  try { localStorage.setItem("macroDailyN", String(macroN)); } catch (e) { /* ignore */ }
+  renderMacroDetail();
+}));
 
 async function refreshAll() {
   refreshBtn.disabled = true;
@@ -1818,9 +1954,8 @@ function valRender(code, price, v) {
     : rp.state === "done" ? `<div class="meta-row"><span>내년·내후년 EPS: 증권사 리포트 ${rp.ok}곳(${(rp.brokers || []).map((b) => b.replace("증권", "")).join("·")}, ${(rp.latest || "").slice(4, 6)}/${(rp.latest || "").slice(6)} 기준)에서 읽어 이상치를 뺀 중앙값입니다.${brokerBpsTxt ? ` 리포트 BPS 중앙값 참고: ${brokerBpsTxt}.` : ""}</span></div>`
     : rp.state === "insufficient" ? `<div class="meta-row"><span>읽을 수 있는 증권사 리포트가 3곳 미만이라 EPS는 가정값입니다(직접 입력 가능).</span></div>` : "";
   el.innerHTML = `<table class="flow-table val-table"><thead><tr><th>기준</th><th>BPS(원)</th><th>현재가 PBR</th><th>1배선까지</th></tr></thead><tbody>${body}</tbody></table>
-    <div class="meta-row"><span>현재가 ₩${f0(price)} · 1배선까지 = 현재가가 BPS(PBR 1배)까지 오르내려야 하는 %, 기준 ${v.asOf}${hasOv ? ' · <a href="#" id="valReset">입력 초기화</a>' : ""}</span></div>
-    <div class="meta-row"><span>내년·내후년 BPS = 전년 말 BPS + EPS - 배당(올해 배당성향 ${(payout * 100).toFixed(0)}% 유지). EPS가 바뀌면 1배선도 같이 움직이니 칸을 바꿔 보세요. </span></div>${repLine}${cross}
-    <div class="meta-row"><span>박세익 대표(KBS 11/10)는 "내년 말 BPS의 PBR 1배"를 순자산보다 싸게 거래되는 선으로 봤지만, 이 선이 매수 근거였는지는 아직 과거 검증 전입니다. 전망(EPS)이 틀리면 선도 틀립니다.</span></div>`;
+    <div class="meta-row"><span>기준 ${v.asOf}${hasOv ? ' · <a href="#" id="valReset">입력 초기화</a>' : ""}</span></div>
+${repLine}`;
   el.querySelectorAll(".val-eps").forEach((inp) => inp.addEventListener("change", () => {
     const o = valLoadOverrides(code), n = parseFloat(inp.value);
     if (isFinite(n)) o[inp.dataset.key] = n; else delete o[inp.dataset.key];
@@ -2234,17 +2369,19 @@ document.getElementById("watchlistInput").addEventListener("keydown", (e) => {
 });
 loadWatchlist();
 
+// 거래대금 7일 표의 코스피/코스닥 탭만(MDD 탭·매크로 일봉 기간 버튼은 각자 따로 처리)
+const MV_TAB_SEL = ".mv-tab[data-market]:not(.mdd-tab)";
 function setMarketTab(market) {
   document.getElementById("mvTableKospi").style.display = market === "kospi" ? "" : "none";
   document.getElementById("mvTableKosdaq").style.display = market === "kosdaq" ? "" : "none";
-  document.querySelectorAll(".mv-tab").forEach((b) => {
+  document.querySelectorAll(MV_TAB_SEL).forEach((b) => {
     const on = b.dataset.market === market;
     b.classList.toggle("active", on);
     b.setAttribute("aria-selected", String(on));
   });
   try { localStorage.setItem("mvTab", market); } catch (e) { /* 저장 불가여도 화면은 동작 */ }
 }
-document.querySelectorAll(".mv-tab").forEach((b) => b.addEventListener("click", () => setMarketTab(b.dataset.market)));
+document.querySelectorAll(MV_TAB_SEL).forEach((b) => b.addEventListener("click", () => setMarketTab(b.dataset.market)));
 try { if (localStorage.getItem("mvTab") === "kosdaq") setMarketTab("kosdaq"); } catch (e) { /* ignore */ }
 
 

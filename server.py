@@ -35,7 +35,7 @@ from datetime import datetime, timedelta, timezone
 HOST = os.environ.get("HOST", "0.0.0.0")
 PORT = int(os.environ.get("PORT", 8934))
 YAHOO_HOSTS = ["https://query1.finance.yahoo.com", "https://query2.finance.yahoo.com"]
-ALLOWED_RANGES = {"1d", "5d", "1mo", "2mo", "3mo", "6mo", "1y"}
+ALLOWED_RANGES = {"1d", "5d", "1mo", "2mo", "3mo", "6mo", "1y", "2y"}   # 2y: 종베 매크로 카드 일봉(1년 + 60일선)
 ALLOWED_INTERVALS = {"1m", "2m", "5m", "15m", "1d"}
 
 # --- Korea Investment & Securities (KIS) Open API: live per-stock signals ---
