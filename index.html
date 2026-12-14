@@ -138,6 +138,7 @@
   .down20.hot .down20-bar i { background: var(--tl-red); opacity: 1; }
   .down20.hot2 .down20-badge { animation: down20Pulse 1.6s ease-in-out infinite; }
   @keyframes down20Pulse { 0%,100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--tl-red) 55%, transparent); } 50% { box-shadow: 0 0 0 4px color-mix(in srgb, var(--tl-red) 35%, transparent); } }
+  .align-text:empty { display: none; }
   .align-text { font-size: 11.5px; font-weight: 600; line-height: 1.5; margin: -2px 0 2px 36px; }
   .align-text .up { color: var(--up); } .align-text .down { color: var(--down); } .align-text .flat { color: var(--sub); }
   .badge {
@@ -265,13 +266,20 @@
   .mv-tabs { display: flex; gap: 6px; margin-top: 8px; }
   /* 매크로 카드: 누르면 아래에 일봉(1·3·6개월·1년) */
   .macro-card { cursor: pointer; }
-  .macro-card .meta-row { display: none; }
+  .macro-card .meta-row, .macro-card canvas { display: none; }
   .macro-card.sel { border-color: var(--accent); }
   .macro-more { color: var(--sub); font-weight: 400; }
   .macro-detail { grid-column: 1 / -1; }
+  .watch-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; font-size: 13px; color: var(--sub); }
+  .watch-chip { display: inline-flex; align-items: center; gap: 4px; padding: 4px 6px 4px 10px; border: 1px solid var(--border); border-radius: 999px; color: var(--text); }
+  .watch-chip button { all: unset; cursor: pointer; color: var(--sub); font-size: 11px; padding: 0 4px; }
   .mdd-head { cursor: pointer; margin-bottom: 0; }
   .mdd-sum { font-size: 13px; color: var(--sub); font-variant-numeric: tabular-nums; text-align: right; }
   .mdd-sum b { color: var(--text); }
+  .mv-head { flex-direction: column; align-items: flex-start; gap: 4px; }
+  .mv-head .mdd-sum { text-align: left; white-space: nowrap; }
+  .mv-head { margin-bottom: 10px; }
+  .mdd-sum .up { color: var(--up); } .mdd-sum .down { color: var(--down); }
   .macro-periods .mv-tab.active { background: color-mix(in srgb, var(--accent) 12%, transparent); color: var(--text); border-color: color-mix(in srgb, var(--accent) 45%, transparent); }
   .mv-tab {
     flex: 1; padding: 6px 0; border-radius: 8px; border: 1px solid var(--border); background: transparent;
@@ -482,12 +490,12 @@
       <canvas id="kospiChart" class="chart-lg"></canvas>
       <div class="legend">
         <span><i class="dot" style="background:var(--up)"></i>지수</span>
-        <span><i class="dot" style="background:var(--ma3)"></i>3일선</span>
-        <span><i class="dot" style="background:var(--ma5)"></i>5일선</span>
-        <span><i class="dot" style="background:var(--ma10)"></i>10일선</span>
-        <span><i class="dot" style="background:var(--ma20)"></i>20일선</span>
-        <span><i class="dot" style="background:var(--ma60)"></i>60일선</span>
-        <span><i class="dot" style="background:var(--ma120)"></i>120일선</span>
+        <span><i class="dot" style="background:var(--ma3)"></i>3</span>
+        <span><i class="dot" style="background:var(--ma5)"></i>5</span>
+        <span><i class="dot" style="background:var(--ma10)"></i>10</span>
+        <span><i class="dot" style="background:var(--ma20)"></i>20</span>
+        <span><i class="dot" style="background:var(--ma60)"></i>60</span>
+        <span><i class="dot" style="background:var(--ma120)"></i>120</span>
       </div>
       <div class="meta-row">
         <span id="kospiUpdated">-</span>
@@ -520,8 +528,9 @@
     </div>
 
     <div class="card card-index">
-      <div class="card-head">
-        <div class="label">코스피·코스닥 거래대금</div>
+      <div class="card-head mdd-head mv-head" id="mvToggle" role="button" tabindex="0" aria-expanded="false" aria-controls="mvBody">
+        <div class="label">코스피·코스닥 거래대금 <span class="macro-more" id="mvArrow">›</span></div>
+        <span class="mdd-sum" id="mvSummary">-</span>
       </div>
       <div class="checklist-item" style="margin-top:0; padding-top:0; border-top:none;">
         <div class="checklist-title">오늘 등락 종목수</div>
@@ -536,6 +545,7 @@
           </div>
         </div>
       </div>
+      <div id="mvBody" hidden>
       <div class="checklist-item">
         <div class="checklist-title">거래대금</div>
         <div class="flow-row">
@@ -565,6 +575,7 @@
           <thead><tr><th>날짜</th><th>지수</th><th>거래대금</th><th>신용잔고</th></tr></thead>
           <tbody id="marketValueKosdaqBody"><tr><td colspan="4">불러오는 중</td></tr></tbody>
         </table>
+      </div>
       </div>
       <div class="error-msg" id="marketValueError"></div>
     </div>
@@ -660,12 +671,12 @@
         <canvas id="stockChart" class="chart-lg"></canvas>
         <div class="legend">
           <span><i class="dot" style="background:var(--up)"></i>종가</span>
-          <span><i class="dot" style="background:var(--ma3)"></i>3일선</span>
-        <span><i class="dot" style="background:var(--ma5)"></i>5일선</span>
-          <span><i class="dot" style="background:var(--ma10)"></i>10일선</span>
-          <span><i class="dot" style="background:var(--ma20)"></i>20일선</span>
-          <span><i class="dot" style="background:var(--ma60)"></i>60일선</span>
-          <span><i class="dot" style="background:var(--ma120)"></i>120일선</span>
+          <span><i class="dot" style="background:var(--ma3)"></i>3</span>
+        <span><i class="dot" style="background:var(--ma5)"></i>5</span>
+          <span><i class="dot" style="background:var(--ma10)"></i>10</span>
+          <span><i class="dot" style="background:var(--ma20)"></i>20</span>
+          <span><i class="dot" style="background:var(--ma60)"></i>60</span>
+          <span><i class="dot" style="background:var(--ma120)"></i>120</span>
         </div>
       </div>
 
@@ -760,14 +771,7 @@
       <button class="refresh-btn" id="watchlistAddBtn">추가</button>
     </div>
     <div class="error-msg" id="watchlistError"></div>
-    <table class="flow-table" style="margin-top:12px;">
-      <thead>
-        <tr><th>종목코드</th><th>종목명</th><th></th></tr>
-      </thead>
-      <tbody id="watchlistBody">
-        <tr><td colspan="3">불러오는 중</td></tr>
-      </tbody>
-    </table>
+    <div class="watch-chips" id="watchlistBody">불러오는 중</div>
   </div>
 
   <footer>
@@ -998,6 +1002,12 @@ function alignSummaryHtml(states) {
   }
   return parts.join(" · ");
 }
+// 오늘 배지 아래 한 줄: 어제와 달라진 짝만 "10>20 정배열 전환"처럼. 없으면 빈 문자열.
+function alignChangeText(now, prev) {
+  return now.filter((s, i) => s.up !== prev[i].up)
+    .map((s) => alignSpan(`${s.a}${s.up ? ">" : "<"}${s.b} ${s.up ? "정배열" : "역배열"} 전환`, s.up)).join(" · ");
+}
+
 function alignChangeHtml(now, prev) {
   return now
     .filter((s, i) => s.up !== prev[i].up)
@@ -1053,7 +1063,6 @@ async function updateIndexPanel(key, dayLow) {
     alignBadgeEl.className = "badge flat";
     alignBadgeEl.innerHTML = buildRankChain(last, maList);
     const alignTextEl = document.getElementById(key + "AlignText");
-    if (alignTextEl) alignTextEl.innerHTML = alignSummaryHtml(maPairStates(maList));
 
     const prevIdx = closes.length - 2;
     const prevLast = closes[prevIdx];
@@ -1069,13 +1078,9 @@ async function updateIndexPanel(key, dayLow) {
 
     const prevTextEl = document.getElementById(key + "PrevAlignText");
     const changeTextEl = document.getElementById(key + "AlignChange");
-    if (havePrev) {
-      if (prevTextEl) prevTextEl.innerHTML = alignSummaryHtml(maPairStates(prevMaList));
-      if (changeTextEl) changeTextEl.innerHTML = alignChangeHtml(maPairStates(maList), maPairStates(prevMaList));
-    } else {
-      if (prevTextEl) prevTextEl.textContent = "";
-      if (changeTextEl) changeTextEl.innerHTML = "";
-    }
+    if (prevTextEl) prevTextEl.textContent = "";
+    if (changeTextEl) changeTextEl.innerHTML = "";
+    if (alignTextEl) alignTextEl.innerHTML = havePrev ? alignChangeText(maPairStates(maList), maPairStates(prevMaList)) : "";
 
     if (prevAlignBadgeEl) {
       if (havePrev) {
@@ -1209,6 +1214,12 @@ async function updateMarketTradingValue() {
     };
     setToday("Kospi", kospiHist);
     setToday("Kosdaq", kosdaqHist);
+    // 접힌 상태 제목 줄 요약: 오늘 거래대금과 전일 대비 %
+    const sumOne = (name, hist) => {
+      const pct = hist.length >= 2 && hist[1].value ? (hist[0].value / hist[1].value - 1) * 100 : null;
+      return `${name} <b>${fmtJo(hist[0].value)}</b>` + (pct == null ? "" : ` <span class="${pct > 0 ? "up" : pct < 0 ? "down" : ""}">${pct >= 0 ? "+" : ""}${pct.toFixed(0)}%</span>`);
+    };
+    document.getElementById("mvSummary").innerHTML = `${sumOne("코스피", kospiHist)} · ${sumOne("코스닥", kosdaqHist)}`;
 
     const WEEKDAY_KO = ["일", "월", "화", "수", "목", "금", "토"];
     const fmtDate = (raw) => {
@@ -1337,16 +1348,11 @@ async function loadWatchlist() {
     const data = await fetchJson("/api/watchlist");
     const items = data.items || [];
     if (!items.length) {
-      bodyEl.innerHTML = '<tr><td colspan="3">감시 중인 종목이 없습니다</td></tr>';
+      bodyEl.textContent = "감시 중인 종목이 없습니다";
       return;
     }
-    bodyEl.innerHTML = items.map((it) => `
-      <tr>
-        <td>${it.code}</td>
-        <td style="text-align:left;">${it.name}</td>
-        <td><button class="refresh-btn watchlist-remove-btn" data-code="${it.code}">삭제</button></td>
-      </tr>
-    `).join("");
+    bodyEl.innerHTML = items.map((it) =>
+      `<span class="watch-chip" title="${it.code}">${it.name}<button class="watchlist-remove-btn" data-code="${it.code}" aria-label="${it.name} 감시 해제">✕</button></span>`).join("");
     bodyEl.querySelectorAll(".watchlist-remove-btn").forEach((btn) => {
       btn.addEventListener("click", async () => {
         btn.disabled = true;
@@ -1359,7 +1365,7 @@ async function loadWatchlist() {
       });
     });
   } catch (e) {
-    bodyEl.innerHTML = '<tr><td colspan="3">감시 종목을 불러오지 못했습니다</td></tr>';
+    bodyEl.textContent = "감시 종목을 불러오지 못했습니다";
   }
 }
 
@@ -1753,6 +1759,15 @@ function toggleMdd() {
   if (!body.hidden) renderMdd();   // 숨겨진 동안은 캔버스 폭이 0이라 펼칠 때 다시 그린다
 }
 document.getElementById("mddToggle").addEventListener("click", toggleMdd);
+
+function toggleMv() {
+  const body = document.getElementById("mvBody"), head = document.getElementById("mvToggle");
+  body.hidden = !body.hidden;
+  head.setAttribute("aria-expanded", String(!body.hidden));
+  document.getElementById("mvArrow").textContent = body.hidden ? "›" : "⌄";
+}
+document.getElementById("mvToggle").addEventListener("click", toggleMv);
+document.getElementById("mvToggle").addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggleMv(); } });
 document.getElementById("mddToggle").addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggleMdd(); } });
 
 document.querySelectorAll(".mdd-tab").forEach((b) => b.addEventListener("click", () => {
@@ -2121,7 +2136,6 @@ async function runStockChecklist(code, displayName, forceShow = true) {
       ];
       rankEl.className = "badge flat";
       rankEl.innerHTML = buildRankChain(last, maList, displayName || code);
-      document.getElementById("stockAlignText").innerHTML = alignSummaryHtml(maPairStates(maList));
 
       const prevIdx = closes.length - 2;
       const prevLast = closes[prevIdx];
@@ -2135,8 +2149,9 @@ async function runStockChecklist(code, displayName, forceShow = true) {
       ];
       const havePrev = prevIdx >= 0 && prevLast != null && prevMaList.every((m) => m.value != null);
 
-      document.getElementById("stockPrevAlignText").innerHTML = havePrev ? alignSummaryHtml(maPairStates(prevMaList)) : "";
-      document.getElementById("stockAlignChange").innerHTML = havePrev ? alignChangeHtml(maPairStates(maList), maPairStates(prevMaList)) : "";
+      document.getElementById("stockPrevAlignText").innerHTML = "";
+      document.getElementById("stockAlignChange").innerHTML = "";
+      document.getElementById("stockAlignText").innerHTML = havePrev ? alignChangeText(maPairStates(maList), maPairStates(prevMaList)) : "";
 
       if (havePrev) {
         const verdict = describeRankChange(last, maList, prevLast, prevMaList);
