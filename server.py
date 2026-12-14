@@ -2747,6 +2747,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             self.handle_ops_kis_raw()
         elif self.path.startswith("/api/ops/dart-check"):
             self.handle_ops_dart_check()
+        elif self.path.startswith("/api/ops/fred-check"):
+            self.handle_ops_fred_check()
         elif self.path.startswith("/api/market/mdd"):
             try:
                 self.send_json(200, mdd_data())
@@ -3561,6 +3563,26 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             self.send_json(200, {"code": code, "date": date, "mkt": mkt, "bars": _fetch_day_minutes(code, date, mkt)})
         except Exception as e:
             self.send_json(502, {"error": str(e)})
+
+    def handle_ops_fred_check(self):
+        # 점검용: Render에서 FRED 시리즈를 캐시 없이 하나씩 받아 시간·상태를 본다(키 보호). ids=쉼표 구분, start=YYYY-MM-DD
+        if not TELEGRAM_SUMMARY_KEY or self.query_param("key") != TELEGRAM_SUMMARY_KEY:
+            self.send_json(403, {"error": "forbidden"})
+            return
+        ids = (self.query_param("ids") or "DGS2").split(",")[:8]
+        start = self.query_param("start") or "1999-01-01"
+        out = {"cache": {k: {"age": round(time.time() - v[0]), "rows": len(v[1])} for k, v in list(_fred_cache.items())},
+               "fail": {k: round(time.time() - v) for k, v in list(_fred_fail.items())}, "tries": []}
+        for sid in ids:
+            t = time.time()
+            try:
+                req = urllib.request.Request(FRED_CSV_URL % (sid.strip(), start))
+                with urllib.request.urlopen(req, timeout=20) as resp:
+                    body = resp.read()
+                out["tries"].append({"id": sid, "sec": round(time.time() - t, 2), "bytes": len(body), "head": body[:60].decode("utf-8", "replace")})
+            except Exception as e:
+                out["tries"].append({"id": sid, "sec": round(time.time() - t, 2), "error": str(e)[:200]})
+        self.send_json(200, out)
 
     def handle_ops_dart_check(self):
         # 점검용: Render에서 OpenDART 접속·응답 시간 확인(키 보호). 키 값은 돌려주지 않는다.
