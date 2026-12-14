@@ -355,7 +355,7 @@ def _fetch_dart_history(code):
     cc = _dart_corp_code(code)
     this_year = (datetime.now(timezone.utc) + timedelta(hours=9)).year
     jobs = [(y, rc, m) for y in range(this_year - DART_YEARS + 1, this_year + 1) for rc, m in DART_REPORTS]
-    with ThreadPoolExecutor(max_workers=4) as ex:
+    with ThreadPoolExecutor(max_workers=8) as ex:  # Render→DART 한 번에 약 0.6초, 32건
         reps = list(ex.map(lambda j: _dart_report(cc, j[0], j[1]), jobs))
     by = {(y, m): r for (y, _, m), r in zip(jobs, reps)}
     quarters, annual = [], []
