@@ -184,8 +184,8 @@
 
     <div class="card">
       <div class="earn-head">
-        <h2 id="earnTitle">분기 실적 — 영업이익 증가율</h2>
-        <div class="etabs"><button class="etab active" data-mode="quarter">분기</button><button class="etab" data-mode="annual">연간</button></div>
+        <h2 id="earnTitle">연간 실적 — 영업이익 증가율</h2>
+        <div class="etabs"><button class="etab active" data-mode="annual">연간</button><button class="etab" data-mode="quarter">분기</button></div>
       </div>
       <div class="scroll">
         <table class="q">
@@ -531,8 +531,7 @@ function render(name, code, quote, a) {
 
 // 분기/연간 탭에 따라 실적 표·차트를 다시 그린다.
 let lastA = null;
-let earnMode = "quarter";
-try { if (localStorage.getItem("leaderEarnMode") === "annual") earnMode = "annual"; } catch (e) {}
+let earnMode = "annual";   // 기본은 연간, 분기는 탭으로
 
 const QHEAD = `<tr><th>분기</th><th>매출액(억)</th><th>매출 YoY</th><th>가속</th><th>영업이익(억)</th><th>증가율 YoY</th><th>가속</th><th>증가율 QoQ</th><th>가속</th><th>지배순이익(억)</th><th>순이익 YoY</th></tr>`;
 const AHEAD = `<tr><th>연도</th><th>매출액(억)</th><th>매출 YoY</th><th>영업이익(억)</th><th>이익률</th><th>증가율 YoY</th><th>가속</th><th>지배순이익(억)</th><th>순이익 YoY</th></tr>`;
@@ -541,7 +540,7 @@ function renderEarn() {
   const a = lastA;
   if (!a) return;
   const annual = earnMode === "annual";
-  document.querySelectorAll(".etab").forEach((b) => b.classList.toggle("active", b.dataset.mode === earnMode));
+  document.querySelectorAll(".etab[data-mode]").forEach((b) => b.classList.toggle("active", b.dataset.mode === earnMode));
   $("earnTitle").textContent = annual ? "연간 실적 — 영업이익 증가율" : "분기 실적 — 영업이익 증가율";
   const list = annual ? (a.annual || []) : a.quarters;
   if (annual && !list.length) {
@@ -579,9 +578,8 @@ function renderEarn() {
   $("peakNote").textContent = peakNote(shown, price, annual);
 }
 
-document.querySelectorAll(".etab").forEach((b) => b.addEventListener("click", () => {
+document.querySelectorAll(".etab[data-mode]").forEach((b) => b.addEventListener("click", () => {
   earnMode = b.dataset.mode;
-  try { localStorage.setItem("leaderEarnMode", earnMode); } catch (e) {}
   renderEarn();
 }));
 
