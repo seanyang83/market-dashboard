@@ -127,7 +127,6 @@
   <header>
     <h1>주도주 분석</h1>
     <a class="btn" href="/">← 종가베팅 체크리스트</a>
-    <a class="btn" href="/sector">업종</a>
   </header>
 
   <div class="ptabs">
@@ -138,7 +137,6 @@
   <div id="viewAlign" class="hidden">
     <div class="card hidden" id="secCard">
       <h2>업종별 정배열 비율</h2>
-      <div class="sub">막대를 누르면 아래 목록이 그 업종만 남습니다 · 상승률 = 정배열이 시작된 주의 종가 대비 현재가 (업종 내 정배열 종목의 중앙값)</div>
       <div class="sort-row"><span>정렬</span>
         <button class="etab active" data-sort="ratio">비율</button><button class="etab" data-sort="aligned">정배열 수</button><button class="etab" data-sort="gain">상승률</button>
       </div>
@@ -573,8 +571,8 @@ function renderEarn() {
       <td>${fmt(q.netIncome)}${q.netIsParent ? "" : "†"}</td>${growthCell(q.netYoyRate, q.netYoyState, false, q.netYoyMixed)}
     </tr>`).join("");
   $("earnLegend").textContent = annual
-    ? "증가율 = 전년 대비, 가속 = 전년 증가율 대비 변화(%p) · E 컨센서스 · ※ 비교 기준 이익률 5% 미만(판정 제외) · † 한투 당기순이익(지배 아님)"
-    : "(괄호) 실적 발표일 · 증가율 = 비교 분기 대비, 가속 = 직전 분기 증가율 대비 변화(%p) · E 컨센서스 · ※ 비교 기준 이익률 5% 미만(판정 제외) · † 한투 당기순이익(지배 아님)";
+    ? "증가율 = 전년 대비, 가속 = 전년 증가율 대비 변화(%p) · E 컨센서스 · ※ 비교 기준 이익률 5% 미만(판정 제외) · † DART 당기순이익(지배 아님)"
+    : "(괄호) 실적 발표일 · 증가율 = 비교 분기 대비, 가속 = 직전 분기 증가율 대비 변화(%p) · E 컨센서스 · ※ 비교 기준 이익률 5% 미만(판정 제외) · † DART 당기순이익(지배 아님)";
   $("earnNote").innerHTML = annual && a.annualNote ? a.annualNote : "";
   const price = (annual ? a.priceWeeklyAll : a.priceWeekly) || {};
   drawFundChart($("fundChart"), shown, price, annual);

@@ -114,7 +114,7 @@
   </div>
 
   <div class="card">
-    <h2>날짜별 순위 <span class="sub">칸을 누르면 그 종목의 순위 이동을 따라간다 · 날짜를 누르면 그날 기준으로 요약·표가 바뀐다</span></h2>
+    <h2>날짜별 순위</h2>
     <div class="controls" id="periods">
       <button class="btn" data-n="10">10일</button><button class="btn active" data-n="20">20일</button><button class="btn" data-n="0">전체</button>
       <button class="btn" id="clearSel" style="display:none">선택 해제</button>
@@ -132,7 +132,7 @@
   <div class="card">
     <h2><span id="tblTitle">순위표</span></h2>
     <div class="tscroll"><table class="dtbl" id="tbl"></table></div>
-    <div class="sub" style="margin-top:8px;">전일 대비: ▲ 순위 상승 · ▼ 하락 · <b>신규</b> = 전날 순위표에 없음(★ = 기록 시작 뒤 처음) · <b>?</b> = 전날은 TOP10만 기록돼 알 수 없음. 연속 = 오늘까지 이어서 순위표에 든 날 수, 기록 내 = 기록 기간 중 든 날 수. 배수 = 오늘 거래대금 ÷ 직전 20거래일 평균(네이버 일봉 근사, 12/02부터).</div>
+    <div class="sub" style="margin-top:8px;">▲▼ 순위 변화 · <b>신규</b> 전날 없음 · ★ 첫 진입 · 배수 = 거래대금 ÷ 20일 평균</div>
   </div>
 </div>
 
@@ -211,7 +211,7 @@ function renderSummary() {
     row("이탈", d.exits, (p) => `<button class="chip${p.code === selCode ? " sel" : ""}" data-code="${p.code}">${esc(p.name)}<small>전날 ${p.rank}위</small></button>`) +
     row("순위 급등", ups, (r) => chip(r, `▲${r.delta} → ${r.rank}위`)) +
     row("순위 급락", downs, (r) => chip(r, `▼${-r.delta} → ${r.rank}위`)) +
-    `<div class="sub" style="margin-top:8px;">★ = 기록 시작(${md(DATA.days[0].date)}) 뒤 처음 순위표에 든 종목. 급등·급락 = 전날 대비 3계단 이상.</div>`;
+    ``;
 }
 
 function renderGrid() {
@@ -238,7 +238,7 @@ function renderGrid() {
   inner.classList.toggle("dim", !!selCode);
   $("clearSel").style.display = selCode ? "" : "none";
   const shallow = view.filter((d) => d.rows.length < maxDepth).length;
-  $("depthNote").textContent = shallow ? `12/02 전에는 TOP10만 기록해서 그 날짜들의 11위 아래 칸은 비어 있다(${shallow}일).` : "";
+  $("depthNote").textContent = "";
   $("scroller").scrollLeft = $("scroller").scrollWidth;
   drawTrace();
 }

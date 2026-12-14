@@ -109,7 +109,6 @@
     <h1>기록판</h1>
     <div style="display:flex;gap:8px;"><a class="btn" href="/" style="text-decoration:none;">← 종베</a><a class="btn" href="/crisis" style="text-decoration:none;">위기판</a><button class="btn" id="refresh">새로고침</button></div>
   </header>
-  <div class="sub">코스피의 큰 상승·하락 이슈를 날짜별 화살표로 쌓아 두고, 나중에 흐름을 비교해 보는 기록입니다. 이슈와 등락의 인과를 단정하지 않고, 매수·매도를 권하지 않습니다.</div>
   <div id="iss"></div>
   <div class="card cyctog" id="cyctog" role="button" tabindex="0" aria-expanded="false"><h2 style="margin:0"><span>미국 선거 사이클 <small id="cycsub">불러오는 중…</small></span><span id="cycch" style="font-size:14px;color:var(--sub)">▸</span></h2></div>
   <div id="cycbox" hidden><div id="cal"></div><div id="mid"></div></div>
@@ -239,11 +238,10 @@
     seg = '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">' + seg + (issZoom ? '<button class="btn" id="izr">확대 해제</button><span class="muted" style="font-size:12px">' + issFmt(issZoom[0]) + ' ~ ' + issFmt(issZoom[1]) + '</span>' : '') + '</div>';
     $('iss').innerHTML = '<div class="card"><h2>코스피 이슈 타임라인<small>' + esc(ISS.asOf.slice(5)) + ' 기준 · ' + list.length + '건</small></h2>' + seg +
       '<svg class="ch" viewBox="0 0 ' + W + ' ' + Ht + '" role="img" aria-label="코스피 지수와 이슈 화살표">' + g + marks + hits + '</svg>' +
-      '<div class="sub" style="margin-top:4px">차트를 드래그하면 그 기간만 확대합니다(더블클릭하면 되돌림).</div>' +
       '<div class="legend" id="itg">' + tagBtns + '</div>' +
       (sel ? issDetail(sel) : '<div class="note">이 기간·태그에는 기록된 이슈가 없습니다.</div>') +
       '<div style="margin-top:10px" id="ilist">' + rows + '</div>' +
-      '<div class="note"><span class="ar up">▲</span> 상승 이슈 · <span class="ar dn">▼</span> 하락 이슈. 초록 띠는 미국 중간선거 해, 점선은 선거일입니다. 지수는 일봉 종가이고 세로축은 로그 눈금입니다. 이슈일이 휴장이면 다음 거래일 종가로 계산하고, "이후 N거래일"은 그 종가 대비 등락입니다. 이슈와 등락의 인과관계는 단정하지 않으며, 큰 이슈만 골라 기록합니다. "초안"은 출처를 확인하기 전 기록입니다.</div></div>';
+      '<div class="note"><span class="ar up">▲</span> 상승 · <span class="ar dn">▼</span> 하락 · 초록 띠 중간선거 해</div></div>';
     var pick = function (k) { issSel = issKey(list[k]); renderIss(); };
     Array.prototype.forEach.call(document.querySelectorAll('#iss .ih, #iss .irow'), function (e) { e.addEventListener('click', function () { pick(+e.getAttribute('data-k')); }); });
     Array.prototype.forEach.call(document.querySelectorAll('#iseg button'), function (b) { b.addEventListener('click', function () { issRange = +b.getAttribute('data-r'); issZoom = null; renderIss(); }); });
@@ -307,7 +305,7 @@
         '<div class="cref"><span class="muted">참고할 과거 연도(연간 등락)</span><div class="chips" style="margin-top:4px">' + chips + '</div></div></div>';
     }).join('');
     $('cal').innerHTML = '<div class="card"><h2>앞으로 3년, 미국 선거 사이클<small>' + esc(CYC.asOf.slice(5)) + ' 기준</small></h2>' + rows +
-      '<div class="sub" style="margin-top:8px">미국 대통령 4년 주기(대선 해 → 취임 첫해 → 중간선거 해 → 대선 전해)에서 같은 자리였던 해입니다. 2000년 이후만 셉니다. 눌러서 자세히 보기.</div></div>';
+      '</div>';
     Array.prototype.forEach.call(document.querySelectorAll('#cal .crow'), function (e) {
       e.addEventListener('click', function () { midPos = +e.getAttribute('data-p'); midHl = null; renderMid(); $('mid').scrollIntoView({ behavior: 'smooth', block: 'start' }); });
     });
@@ -405,7 +403,7 @@
       '<table class="cyc"><thead><tr>' + head + '</tr></thead><tbody>' + rows + '</tbody></table>' +
       '<div class="mwrap"><table class="mth"><thead>' + mh + '</thead><tbody>' + meanRow + downRow + baseRow + nowRow + '</tbody></table></div>' +
       sum +
-      '<div class="note">표본이 ' + N + '개뿐이라 우연일 수 있습니다. 2000년 닷컴·2008년 금융위기 같은 큰 하락 해가 어느 자리에 들어갔는지에 따라 평균이 크게 달라지고, "다른 세 자리 해"도 그 영향을 받습니다. 이 주기가 코스피를 움직인다고 단정하지 않으며 매수·매도를 권하지 않습니다. 선거일은 11월 첫 월요일의 다음 날(미국 현지)이고, 선거 후 수익은 선거일 한국 종가 기준입니다. 수익률은 전년 말 종가 대비이며 올해는 진행 중이라 현재 달은 지금까지의 등락입니다.</div></div>';
+      '</div>';
     Array.prototype.forEach.call(document.querySelectorAll('#mlg .lg'), function (b) { b.addEventListener('click', function () { var id = b.getAttribute('data-y'); midHl = midHl === id ? null : id; renderMid(); }); });
     Array.prototype.forEach.call(document.querySelectorAll('#mseg button'), function (b) { b.addEventListener('click', function () { midPos = +b.getAttribute('data-p'); midHl = null; renderMid(); }); });
   }
@@ -535,7 +533,7 @@
         '<td>' + (c.cpiPeak ? c.cpiPeak.v.toFixed(1) + '%<span class="s2">' + pm(c.cpiPeak.month) + '</span>' : '-') + '</td>' +
         '<td>' + (c.cpiEnd == null ? '-' : c.cpiEnd.toFixed(1) + '%') + '<span class="s2">' + (c.ongoing ? '최근 ' : '') + pm(c.cpiEndMonth) + '</span></td></tr>';
     }).join('');
-    var cpiTab = '<div class="sub" style="margin-top:12px"><b>물가(미 소비자물가, 전년 동월 대비)와 함께 본 사이클</b> · 실질금리 = 인상 직전 정책금리 − 직전 월 물가(%p)</div>' +
+    var cpiTab = '<div class="sub" style="margin-top:12px"><b>물가와 함께 본 사이클</b> · 실질금리 = 정책금리 − 물가</div>' +
       '<table class="cyc"><thead><tr><th>금리 사이클</th><th>시작 때 물가</th><th>시작 때<br>실질금리</th><th>사이클 중<br>물가 최고</th><th>끝날 때<br>물가</th></tr></thead><tbody>' + cpiRows + '</tbody></table>';
     var hkd = done.filter(function (c) { return c.dir > 0 && c.cpiStart != null; });
     var lowReal = hkd.slice().sort(function (a, b) { return a.realStart - b.realStart; })[0], bigSum = hkd.slice().sort(function (a, b) { return b.sum - a.sum; })[0];
@@ -551,10 +549,10 @@
     var status = '정책금리(목표 상단) <b>' + Rt.policy.now.toFixed(2) + '%</b>(' + Rt.policy.nowDate.slice(5) + ' 기준), 미 10년물 <b>' + Rt.y10.now.toFixed(2) + '%</b>(' + Rt.y10.nowDate.slice(5) + ' 기준), 물가(CPI) <b>' + Rt.cpi.now.toFixed(1) + '%</b>(' + Rt.cpi.nowMonth.slice(5) + '월, 근원 ' + (Rt.cpi.coreNow == null ? '-' : Rt.cpi.coreNow.toFixed(1)) + '%)' + (Rt.ndq ? ', 나스닥 <b>' + fmt(Rt.ndq.now, 0) + '</b>(' + Rt.ndq.nowDate.slice(5) + ' 미국 종가).' : '.');
     $('rate').innerHTML = '<div class="card"><h2>미국 금리와 코스피<small>' + esc(Rt.asOf.slice(5)) + ' 기준</small></h2>' +
       '<div class="note" style="margin-top:0">' + status + '</div>' + '<div style="margin-top:10px">' + seg + '</div>' +
-      '<svg class="ch" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="코스피·나스닥과 미국 정책금리·10년물·물가">' + g + '</svg>' + '<div class="sub" style="margin-top:4px">차트를 드래그하면 그 기간만 확대합니다(더블클릭하면 되돌림). 나스닥은 보이는 기간의 첫날에 코스피와 같은 값으로 맞춰 그려서, 같은 등락률이면 같은 높이입니다(세로 눈금은 코스피 기준).</div>' + leg +
+      '<svg class="ch" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="코스피·나스닥과 미국 정책금리·10년물·물가">' + g + '</svg>' + leg +
       '<table class="cyc"><thead><tr><th>금리 사이클</th><th>정책금리(%)</th><th>코스피<br>구간 수익</th><th>구간 중<br>최대낙폭</th><th>첫 결정<br>후 6개월</th><th>후 12개월</th></tr></thead><tbody>' + rows + '</tbody></table>' + cpiTab + sum +
       '<details><summary>10년물 급등 ' + ep.length + '번 보기</summary><table class="cyc"><thead><tr><th>기간(월말)</th><th>10년물(%)</th><th>코스피<br>같은 기간</th><th>이후<br>3개월</th></tr></thead><tbody>' + epRows + '</tbody></table></details>' +
-      '<div class="note">표본이 적고(인상·인하 사이클 각 4번) 환율·위험선호·경기 등 다른 요인이 섞여 있어 금리가 코스피를 움직였다고 단정하지 않으며, 매수·매도를 권하지 않습니다. 10년물 하락은 경기침체·위기 때도 나타나므로 "금리 하락 = 호재"로 읽을 수 없습니다. 사이클은 같은 방향의 금리 결정을 365일 안에서 묶었고(방향이 바뀌면 새 사이클), 인하 구간의 코스피 수익은 첫 결정일~마지막 결정일 종가 기준입니다. 결정일은 FRED의 목표금리 변경일이라 미국 현지 결정일과 하루 차이가 날 수 있습니다. 물가는 미 소비자물가지수(CPI, 계절조정)의 전년 동월 대비로 해당 월 기준이라 실제 발표(다음 달 중순)보다 앞선 시점에 그려지고, 결정일에는 직전 월 물가를 썼습니다. 실질금리는 단순 계산(정책금리 − 물가)입니다. 나스닥은 나스닥 종합지수의 미국 현지 종가(FRED 제공이라 반영이 며칠 늦음)이고, 한국 날짜와는 하루 차이가 납니다. 출처: FRED(DFEDTAR·DFEDTARU·DGS10·CPIAUCSL·CPILFESL·NASDAQCOM).</div></div>';
+      '</div>';
     Array.prototype.forEach.call(document.querySelectorAll('#rleg button'), function (b) { b.addEventListener('click', function () { var k = b.getAttribute('data-k'); rateShow[k] = !rateShow[k]; renderRate(); }); });
     Array.prototype.forEach.call(document.querySelectorAll('#rseg button'), function (b) { b.addEventListener('click', function () { rateRange = +b.getAttribute('data-r'); rateZoom = null; renderRate(); }); });
     // 드래그로 기간 확대(서버 호출 없이 이미 받은 데이터로 다시 그림)

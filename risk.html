@@ -133,7 +133,6 @@
 <div class="wrap">
   <header>
     <h1>손절 계산기</h1>
-    <span class="sub">수량·평단은 이 기기 브라우저에만 저장되고 서버로 보내지 않습니다</span>
   </header>
 
   <div class="seg">
@@ -145,7 +144,6 @@
   <section id="tab-sim">
     <div class="card">
       <h2>보유 종목</h2>
-      <div class="sub">종목명이나 6자리 코드를 검색해 추가하고, 수량과 평단을 한 번 입력하면 폰에 저장됩니다. 현재가는 자동으로 채워집니다.</div>
       <div style="margin-top:10px"><input id="q" type="search" inputmode="search" placeholder="종목명 또는 코드 (예: 삼성전자, 005930)" autocomplete="off"></div>
       <div id="results" class="results"></div>
       <div id="holds"></div>
@@ -175,7 +173,6 @@
           <div><label for="tax">증권거래세 (농특세 포함, %)</label><input id="tax" inputmode="decimal"></div>
           <div><label for="fee">매도 수수료 (%)</label><input id="fee" inputmode="decimal"></div>
         </div>
-        <div class="note">손실금 = 가격 하락분 + 그 가격에 팔 때의 비용(매도대금 × 세율). ETF로 지정한 종목은 거래세를 뺍니다. 현재가 기준에서도 매도 비용은 팔 때 드는 전체 비용을 더합니다.</div>
       </details>
       <div class="grid2" style="margin-top:10px">
         <div><label for="total">총 자산 (선택, 원)</label><input id="total" inputmode="numeric" placeholder="50,000,000"></div>
@@ -192,12 +189,11 @@
 
     <div class="card" id="limitCard">
       <h2>한도 도달 시 종목별 손절가</h2>
-      <div id="limitOut" class="note">위에서 "감당 가능한 손실금"을 입력하면, 한도에 닿는 하락률이 위 표에 한 줄로 들어가고 종목별 손절가가 여기에 나옵니다.</div>
+      <div id="limitOut" class="note">손실 한도를 입력하면 손절가가 나옵니다.</div>
     </div>
 
     <div class="card">
       <h2>종목별 비중</h2>
-      <div class="sub">모든 종목이 같은 비율로 빠지면 손실금 비중도 이 비중과 같습니다. 큰 막대가 손실을 키우는 종목입니다.</div>
       <div id="bars"></div>
     </div>
   </section>
@@ -216,21 +212,18 @@
 
     <div class="card">
       <h2>가격 → 하락률</h2>
-      <div class="sub">이 가격까지 내려가면 기준가에서 몇 % 빠진 걸까?</div>
       <div style="margin-top:10px"><label for="cprice">비교 가격 (원)</label><input id="cprice" inputmode="decimal" placeholder="예: 850"></div>
       <div id="cout1"></div>
     </div>
 
     <div class="card">
       <h2>하락률 → 가격</h2>
-      <div class="sub">몇 % 빠지면 얼마일까? (호가단위로 반올림)</div>
       <div style="margin-top:10px"><label for="cpct">하락률 (%, 예: 10 또는 -10)</label><input id="cpct" inputmode="decimal" placeholder="예: 10"></div>
       <div id="cout2"></div>
     </div>
 
     <div class="card">
       <h2>한눈에 보기</h2>
-      <div class="sub">본전으로 돌아오려면 얼마나 올라야 하는지 같이 봅니다. 많이 빠질수록 복구에 필요한 상승률은 훨씬 커집니다.</div>
       <div id="quick"></div>
     </div>
   </section>
@@ -713,11 +706,9 @@
       body += '<tr class="' + (over ? 'over ' : '') + (safe ? 'safe ' : '') + (lv.lim ? 'lim ' : '') + (lv.now ? 'now' : '') + '"><td>' + label + '</td><td class="tot ' + cls(tot) + '">' + fmtS(tot) + (totalAsset > 0 ? '<small class="px c">' + pct(tot / totalAsset * 100) + '</small>' : '') + '</td>' + cells + '</tr>';
     });
     $('tbl').innerHTML = '<div class="tbl-wrap"><table>' + head + body + '</table></div>' +
-      '<div class="note">종목 칸 아래 작은 숫자는 그 하락률일 때의 주가입니다(호가단위 반올림).</div>' +
       (S.costOn ? '<div class="note">매도 비용 포함 (거래세 ' + (num(S.tax) || 0) + '% + 수수료 ' + (num(S.fee) || 0) + '%, ETF는 거래세 제외)</div>' : '<div class="note">매도 비용 제외 (가격 하락분만)</div>') +
       (ok.some(function (x) { return x.ai; }) ? '<div class="note">추가 매수 가정 반영: ' + ok.filter(function (x) { return x.ai; }).map(function (x) { return esc(x.h.name) + ' +' + fmt(x.ai.aq) + '주(' + x.ai.steps.map(function (st) { return st.n + '차'; }).join('·') + ') → 새 평단 ' + fmt(x.ai.an) + '원'; }).join(', ') + '</div>' : '') +
-      (nowRow ? '<div class="note">초록 테두리 "현재" 줄이 지금 평단 대비 손실 위치입니다(종목별 실제 손익 기준, 지금 팔 때의 비용 포함).</div>' : '') +
-      (limit > 0 && isFinite(ps) ? '<div class="note">굵은 "한도" 줄이 손실 ' + fmt(limit) + '원에 정확히 닿는 하락률이고, 붉은 줄은 그 이상 구간입니다.</div>' : '');
+      '';
 
     // 비중
     var sumExp = ok.reduce(function (s, x) { return s + x.q * x.base; }, 0);
@@ -740,7 +731,7 @@
     var el = $('limitOut');
     if (!(limit > 0) || !ok.length) {
       el.className = 'note';
-      el.innerHTML = '위에서 "감당 가능한 손실금"을 입력하면, 한도에 닿는 하락률이 위 표에 한 줄로 들어가고 종목별 손절가가 여기에 나옵니다.';
+      el.innerHTML = '손실 한도를 입력하면 손절가가 나옵니다.';
       return;
     }
     if (!isFinite(ps)) {
@@ -761,7 +752,6 @@
       html += '<tr><td><div class="nm3 l">' + esc(x.h.name) + '</div></td><td>' + fmt(stop) + '</td><td class="neg">' + fmtS(-lossHere) + '</td><td class="' + cls(vsAvg) + '">' + (isFinite(vsAvg) ? pct(vsAvg) : '-') + '</td></tr>';
     });
     html += '</table></div>';
-    if (S.basis === 'cur') html += '<div class="note">현재가 기준이라 "종목 손실"은 지금부터 더 잃는 금액이고, "매입가 대비"는 그 손절가가 평단에서 몇 %인지입니다.</div>';
     el.className = ''; el.innerHTML = html;
   }
 

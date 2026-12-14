@@ -1979,143 +1979,10 @@ def _check_password(candidate):
     return ok
 
 
-# --- 업종 월별 수익률 순위 (/sector 페이지) ---
-# 한투 "국내업종 일자별지수"(FHPUP02120000, 월봉 100개)로 업종지수 월 종가를 모아 최근 SECTOR_MONTHS개월 수익률을 만든다.
-# 업종 구분은 KRX 업종지수(코스피 23개, 코스닥 19개). 종합/대형주 같은 규모 지수와 "제조"(여러 업종의 합) 같은 합계 지수는 뺐다.
-# 한투 코스닥 업종 코드는 코스피와 앞 자리만 다른 별칭이 섞여 있어서(예: 1005는 코스피 음식료와 같은 값), 한투 업종 목록에
-# 실제로 나오는 코드만 쓴다.
-SECTOR_MONTHS = 36
-SECTOR_DEFS = {
-    "KOSPI": [("0005", "음식료·담배"), ("0006", "섬유·의류"), ("0007", "종이·목재"), ("0008", "화학"), ("0009", "제약"),
-              ("0010", "비금속"), ("0011", "금속"), ("0012", "기계·장비"), ("0013", "전기·전자"), ("0014", "의료·정밀기기"),
-              ("0015", "운송장비·부품"), ("0016", "유통"), ("0017", "전기·가스"), ("0018", "건설"), ("0019", "운송·창고"),
-              ("0020", "통신"), ("0021", "금융"), ("0024", "증권"), ("0025", "보험"), ("0026", "일반서비스"),
-              ("0028", "부동산"), ("0029", "IT 서비스"), ("0030", "오락·문화")],
-    "KOSDAQ": [("1006", "일반서비스"), ("1010", "건설"), ("1011", "유통"), ("1013", "운송·창고"), ("1014", "금융"),
-               ("1015", "오락·문화"), ("1019", "음식료·담배"), ("1020", "섬유·의류"), ("1021", "종이·목재"),
-               ("1022", "출판·매체복제"), ("1023", "화학"), ("1024", "제약"), ("1025", "비금속"), ("1026", "금속"),
-               ("1027", "기계·장비"), ("1028", "전기·전자"), ("1029", "의료·정밀기기"), ("1030", "운송장비·부품"),
-               ("1031", "기타제조")],
-}
-SECTOR_CACHE_TTL = 6 * 3600
-_sector_cache = {"data": None, "ts": 0.0, "building": False, "error": None}
-_sector_lock = threading.Lock()
-
-
-def _fetch_sector_month_closes(code):
-    """{'YYYYMM': 월 종가(이번 달은 최신가)} - 한투 월봉(최신순 100개)."""
-    today = (datetime.now(timezone.utc) + timedelta(hours=9)).strftime("%Y%m%d")
-    data = kis_get("/uapi/domestic-stock/v1/quotations/inquire-index-daily-price", "FHPUP02120000",
-                   {"FID_PERIOD_DIV_CODE": "M", "FID_COND_MRKT_DIV_CODE": "U", "FID_INPUT_ISCD": code,
-                    "FID_INPUT_DATE_1": today})
-    out = {}
-    for r in data.get("output2") or []:
-        d, c = r.get("stck_bsop_date"), r.get("bstp_nmix_prpr")
-        if d and c and d[:6] not in out:
-            out[d[:6]] = float(c)
-    return out
-
-
-def _build_sector_data():
-    now = datetime.now(timezone.utc) + timedelta(hours=9)
-    fetched = {}
-    for market, defs in SECTOR_DEFS.items():
-        for code, name in defs:
-            try:
-                fetched[(market, code)] = _fetch_sector_month_closes(code)
-            except Exception as e:
-                print(f"sector {market} {code} failed: {e}")
-            time.sleep(0.12)
-    # 기준 월 목록: 월봉이 가장 길게 있는 업종의 최근 SECTOR_MONTHS개월
-    longest = max((sorted(c) for c in fetched.values()), key=len, default=[])
-    if len(longest) < SECTOR_MONTHS + 1:
-        raise ValueError("업종 데이터를 만들지 못했습니다")
-    months = longest[-(SECTOR_MONTHS + 1):][1:]
-    # 시장 전체(종합) 지수 월 수익률: 상대강도 그래프의 기준선
-    bench = {}
-    for bname, bcode in (("KOSPI", "0001"), ("KOSDAQ", "1001")):
-        try:
-            bc = _fetch_sector_month_closes(bcode)
-            bkeys = sorted(bc)[-(SECTOR_MONTHS + 1):]
-            if len(bkeys) == SECTOR_MONTHS + 1 and bkeys[1:] == months:
-                bench[bname] = [round((bc[bkeys[i]] / bc[bkeys[i - 1]] - 1) * 100, 2) for i in range(1, len(bkeys))]
-        except Exception as e:
-            print(f"sector bench {bname} failed: {e}")
-        time.sleep(0.12)
-    markets = {}
-    for market, defs in SECTOR_DEFS.items():
-        rows = []
-        for code, name in defs:
-            closes = fetched.get((market, code))
-            if not closes:
-                continue
-            keys = sorted(closes)[-(SECTOR_MONTHS + 1):]
-            real = len(keys) - 1
-            # 2024-08 KRX 업종 개편으로 새로 생긴 업종(부동산·IT 서비스·오락문화)은 월봉이 28개뿐이라 앞쪽 달은 비워 둔다.
-            if real < 12 or keys[1:] != months[-real:]:
-                print(f"sector {market} {code} {name}: 월봉 {real}개/월 구간 불일치로 제외")
-                continue
-            rets = [None] * (SECTOR_MONTHS - real) + [
-                round((closes[keys[i]] / closes[keys[i - 1]] - 1) * 100, 2) for i in range(1, len(keys))]
-            rows.append({"code": code, "name": name, "rets": rets, "close": closes[keys[-1]]})
-        markets[market] = rows
-    if not any(markets.values()):
-        raise ValueError("업종 데이터를 만들지 못했습니다")
-    return {"asOf": now.strftime("%Y-%m-%d %H:%M"), "months": months, "partialMonth": now.strftime("%Y%m"),
-            "markets": markets, "bench": bench}
-
-
-def _sector_refresh_async():
-    with _sector_lock:
-        if _sector_cache["building"]:
-            return
-        _sector_cache["building"] = True
-
-    def work():
-        try:
-            data = _build_sector_data()
-            with _sector_lock:
-                _sector_cache.update(data=data, ts=time.time(), error=None)
-        except Exception as e:
-            with _sector_lock:
-                _sector_cache["error"] = str(e)[:200]
-            print(f"sector build failed: {e}")
-        finally:
-            with _sector_lock:
-                _sector_cache["building"] = False
-
-    threading.Thread(target=work, daemon=True).start()
-
-
-def sector_monthly_data():
-    """(data, 상태메시지). 캐시가 있으면 바로 주고, 오래됐으면 뒤에서 갱신한다."""
-    with _sector_lock:
-        data, ts, building, err = (_sector_cache[k] for k in ("data", "ts", "building", "error"))
-    if data is not None:
-        if time.time() - ts > SECTOR_CACHE_TTL and not building:
-            _sector_refresh_async()
-        return data, ""
-    if not building:
-        _sector_refresh_async()
-    return None, err or "업종 데이터를 모으는 중입니다 (처음 한 번은 30초쯤 걸립니다)"
-
-
-# --- 세분 업종(네이버 79개 업종) 월별 수익률 ---
-# KRX 업종지수는 큰 단위(전기·전자 안에 반도체와 가전이 같이 있음)라서, 책처럼 "반도체/화장품/조선" 단위로 보려고
-# 네이버 금융의 79개 업종(WICS 분류와 같은 이름)을 쓴다. 네이버는 업종지수의 과거 수익률을 주지 않으므로
-# 업종별 시가총액 상위 FINE_TOP_N개 종목(우선주·스팩 제외)의 월 수익률을 동일가중으로 평균해 업종 수익률을 만든다.
-# 각 종목의 월 수익률도 같이 보내서 화면에서 "그 달 대표 상승 종목"을 보여 준다. 현재 구성 종목 기준이라 생존 편향이 조금 있다.
-FINE_TOP_N = 10
-FINE_MIN_STOCKS = 3
-FINE_KOSPI_ONLY = False             # True면 코스피 종목만
-FINE_MIN_MV = 2000                  # 시가총액 하한(억원). 너무 작은 종목의 큰 등락이 업종 흐름을 흐리는 것을 막는다(코스피·코스닥 공통)
-FINE_WEIGHT_CAP = 0.4               # 시총 가중 평균에서 종목 하나의 최대 비중
-FINE_RET_CLIP = (-50.0, 150.0)      # 종목 한 개의 극단값이 업종 평균을 흔들지 않게 자른다(%)
+# --- 네이버 업종(약 80개) 공통 ---
+# 주도주 "정배열 목록"의 업종별 정배열 비율이 쓴다. (/sector 업종 페이지는 2026-12-14 사용자 요청으로 삭제)
 FINE_SKIP_GROUPS = {25}              # '기타'(1,500여 종목 잡다한 묶음)
-FINE_CACHE_TTL = 12 * 3600
 NAVER_M_INDUSTRY_URL = "https://m.stock.naver.com/api/stocks/industry"
-_fine_cache = {"data": None, "ts": 0.0, "building": False, "error": None, "progress": ""}
-_fine_lock = threading.Lock()
 
 
 def _naver_get_json(url, retries=2):
@@ -2128,150 +1995,6 @@ def _naver_get_json(url, retries=2):
             if attempt == retries:
                 raise
             time.sleep(0.5 * (attempt + 1))
-
-
-def _fine_top_stocks(group_no, total):
-    """업종 구성 종목 중 시가총액 상위 FINE_TOP_N개(보통주만)."""
-    stocks, page = [], 1
-    while len(stocks) < total and page <= 5:
-        data = _naver_get_json(f"{NAVER_M_INDUSTRY_URL}/{group_no}?page={page}&pageSize=100")
-        got = data.get("stocks") or []
-        stocks.extend(got)
-        if len(got) < 100:
-            break
-        page += 1
-    out = []
-    for s in stocks:
-        code, name = str(s.get("itemCode") or ""), str(s.get("stockName") or "")
-        if s.get("stockEndType") != "stock" or not re.fullmatch(r"\d{5}0", code) or "스팩" in name:
-            continue                # 우선주(코드 끝자리가 0이 아님)·코넥스·스팩 제외
-        if str(s.get("sosok")) not in (("0",) if FINE_KOSPI_ONLY else ("0", "1")):
-            continue                # sosok: 0=코스피, 1=코스닥, 2=코넥스
-        try:
-            mv = float(str(s.get("marketValue") or "0").replace(",", ""))
-        except ValueError:
-            mv = 0.0
-        if mv < FINE_MIN_MV:
-            continue
-        out.append((mv, code, name, str(s.get("sosok")) == "1"))
-    out.sort(reverse=True)
-    return [(code, name, mv, kq) for mv, code, name, kq in out[:FINE_TOP_N]]
-
-
-def _fine_month_closes(code, start_ym):
-    start = start_ym + "01"
-    end = (datetime.now(timezone.utc) + timedelta(hours=9)).strftime("%Y%m%d")
-    url = f"{NAVER_SISEJSON_URL}?symbol={code}&requestType=1&startTime={start}&endTime={end}&timeframe=month"
-    req = urllib.request.Request(url, headers=NAVER_HEADERS)
-    with urllib.request.urlopen(req, timeout=15) as resp:
-        body = resp.read().decode("utf-8", errors="replace")
-    out = {}
-    for r in ast.literal_eval(body.strip())[1:]:
-        out[str(r[0])[:6]] = float(r[4])
-    return out
-
-
-def _calendar_months(n):
-    """오늘이 속한 달부터 거꾸로 n개월(오름차순 'YYYYMM')."""
-    now = datetime.now(timezone.utc) + timedelta(hours=9)
-    y, m, out = now.year, now.month, []
-    for _ in range(n):
-        out.append(f"{y}{m:02d}")
-        m -= 1
-        if m == 0:
-            y, m = y - 1, 12
-    return out[::-1]
-
-
-def _build_fine_data():
-    ext = _calendar_months(SECTOR_MONTHS + 1)      # 첫 달 수익률을 구하려면 그 직전 달 종가가 필요해서 한 달 더 앞까지
-    months = ext[1:]
-    prev_of = {ext[i]: ext[i - 1] for i in range(1, len(ext))}
-    groups = _naver_get_json(f"{NAVER_M_INDUSTRY_URL}?page=1&pageSize=100").get("groups") or []
-    industries, done = [], 0
-    for g in groups:
-        no, name, total = g.get("no"), g.get("name"), int(g.get("totalCount") or 0)
-        done += 1
-        if no in FINE_SKIP_GROUPS or total < FINE_MIN_STOCKS:
-            continue
-        with _fine_lock:
-            _fine_cache["progress"] = f"{done}/{len(groups)} {name}"
-        try:
-            top = _fine_top_stocks(no, total)
-        except Exception as e:
-            print(f"fine group {no} {name} failed: {e}")
-            continue
-        stock_rows = []
-        for code, sname, mv, kq in top:
-            try:
-                closes = _fine_month_closes(code, ext[0])
-            except Exception as e:
-                print(f"fine stock {code} failed: {e}")
-                continue
-            time.sleep(0.03)
-            rets = []
-            for mth in months:
-                c1, c0 = closes.get(mth), closes.get(prev_of[mth])
-                rets.append(round((c1 / c0 - 1) * 100, 2) if c1 and c0 else None)
-            if sum(1 for r in rets if r is not None) >= 6:
-                stock_rows.append({"code": code, "name": sname, "mv": mv, "kq": kq, "rets": rets})
-        if len(stock_rows) < FINE_MIN_STOCKS:
-            continue
-        lo, hi = FINE_RET_CLIP
-        ind_rets, ind_rets_eq = [], []
-        for i in range(len(months)):
-            vals = [(min(hi, max(lo, s["rets"][i])), s["mv"]) for s in stock_rows if s["rets"][i] is not None]
-            if len(vals) < FINE_MIN_STOCKS:
-                ind_rets.append(None); ind_rets_eq.append(None)
-                continue
-            ind_rets_eq.append(round(sum(r for r, _ in vals) / len(vals), 2))
-            # 시총 가중 평균: 한 종목 비중이 FINE_WEIGHT_CAP을 넘지 않게 자르고 다시 맞춘다(그 달 수익률이 있는 종목끼리)
-            tot = sum(m for _, m in vals) or 1.0
-            w = [min(FINE_WEIGHT_CAP, m / tot) for _, m in vals]
-            ws = sum(w)
-            ind_rets.append(round(sum(r * x for (r, _), x in zip(vals, w)) / ws, 2))
-        industries.append({"no": no, "name": name, "total": total, "n": len(stock_rows), "rets": ind_rets,
-                           "retsEq": ind_rets_eq, "stocks": stock_rows})
-    if not industries:
-        raise ValueError("세분 업종 데이터를 만들지 못했습니다")
-    now = datetime.now(timezone.utc) + timedelta(hours=9)
-    return {"asOf": now.strftime("%Y-%m-%d %H:%M"), "months": months, "partialMonth": now.strftime("%Y%m"),
-            "topN": FINE_TOP_N, "kospiOnly": FINE_KOSPI_ONLY, "minMv": FINE_MIN_MV, "weightCap": FINE_WEIGHT_CAP,
-            "industries": industries}
-
-
-def _fine_refresh_async():
-    with _fine_lock:
-        if _fine_cache["building"]:
-            return
-        _fine_cache["building"] = True
-
-    def work():
-        try:
-            data = _build_fine_data()
-            with _fine_lock:
-                _fine_cache.update(data=data, ts=time.time(), error=None, progress="")
-        except Exception as e:
-            with _fine_lock:
-                _fine_cache["error"] = str(e)[:200]
-            print(f"fine sector build failed: {e}")
-        finally:
-            with _fine_lock:
-                _fine_cache["building"] = False
-
-    threading.Thread(target=work, daemon=True).start()
-
-
-def fine_sector_data():
-    with _fine_lock:
-        data, ts, building, err, prog = (_fine_cache[k] for k in ("data", "ts", "building", "error", "progress"))
-    if data is not None:
-        if time.time() - ts > FINE_CACHE_TTL and not building:
-            _fine_refresh_async()
-        return data, ""
-    if not building:
-        _fine_refresh_async()
-    return None, err or ("세분 업종을 모으는 중입니다" + (f" ({prog})" if prog else "") + " — 처음 한 번은 2~3분 걸립니다")
 
 
 # --- 코스피 "20일선 아래 종목 비율" 알림 (장중 09:05~14:55) ---
@@ -2944,26 +2667,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                 self.send_json(200, data)
         elif self.path.startswith("/api/ops/breadth"):
             self.handle_ops_breadth()
-        elif self.path.startswith("/api/ops/sectors-fine"):
-            if not TELEGRAM_SUMMARY_KEY or self.query_param("key") != TELEGRAM_SUMMARY_KEY:
-                self.send_json(403, {"error": "forbidden"})
-            else:
-                self.handle_sectors_fine()
-        elif self.path.startswith("/api/ops/sectors"):
-            # 점검용: /sector 페이지가 쓰는 업종 월별 수익률을 로그인 없이 키로 확인
-            if not TELEGRAM_SUMMARY_KEY or self.query_param("key") != TELEGRAM_SUMMARY_KEY:
-                self.send_json(403, {"error": "forbidden"})
-            else:
-                self.handle_sectors_monthly()
-        elif self.path.startswith("/api/sectors/monthly"):
-            self.handle_sectors_monthly()
-        elif self.path.startswith("/api/sectors/fine"):
-            self.handle_sectors_fine()
         elif self.path.startswith("/api/leader"):
             self.handle_leader()
-        elif urllib.parse.urlparse(self.path).path in ("/sector", "/sector.html"):
-            self.path = "/sector.html"
-            super().do_GET()
         elif urllib.parse.urlparse(self.path).path in ("/leader", "/leader.html"):
             self.path = "/leader.html"
             super().do_GET()
@@ -3748,20 +3453,6 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             self.send_json(200, {"code": code, "date": date, "mkt": mkt, "bars": _fetch_day_minutes(code, date, mkt)})
         except Exception as e:
             self.send_json(502, {"error": str(e)})
-
-    def handle_sectors_fine(self):
-        data, status = fine_sector_data()
-        if data is None:
-            self.send_json(503, {"error": status})
-            return
-        self.send_json(200, data)
-
-    def handle_sectors_monthly(self):
-        data, status = sector_monthly_data()
-        if data is None:
-            self.send_json(503, {"error": status})
-            return
-        self.send_json(200, data)
 
     def handle_ops_kis_raw(self):
         # 운영/탐색용: 한투 시세 조회 API(읽기 전용 GET)를 그대로 호출해 원본 응답 앞부분을 돌려준다.
@@ -5529,9 +5220,6 @@ if __name__ == "__main__":
     _rsi_cache_load()
     # 120분봉 RSI 규칙 알림은 사용자 요청으로 중단(2026-10-13): 키움 차트와 신호가 안 맞는다고 판단.
     # threading.Thread(target=_rsi_scheduler, daemon=True).start()   # ← 다시 켜려면 주석 해제
-    if KIS_APP_KEY and KIS_APP_SECRET:
-        _sector_refresh_async()      # 업종 페이지 첫 방문이 느리지 않게 부팅 때 미리 모아 둔다
-    _fine_refresh_async()
     threading.Thread(target=_summary_scheduler, daemon=True).start()
     threading.Thread(target=_alert_scheduler, daemon=True).start()
     threading.Thread(target=_regime_scheduler, daemon=True).start()

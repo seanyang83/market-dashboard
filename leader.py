@@ -7,7 +7,12 @@
 이력이 더 필요하면 DART(2단계)로 채울 것.
 """
 import ast
+import io
 import json
+import os
+import re
+import zipfile
+from concurrent.futures import ThreadPoolExecutor
 import threading
 import time
 import urllib.error
@@ -183,7 +188,7 @@ def _compute_rates(quarters, step=3):
         q["opQoqLowBase"] = low_base(prev_q)
         q["revenueYoyRate"] = _rate(q["revenue"], prev_y["revenue"]) if prev_y else None
         q["netYoyRate"], q["netYoyState"] = _growth(q["netIncome"], prev_y["netIncome"]) if prev_y else (None, None)
-        # 한투 값(당기순이익, 지배 아님)이 한쪽이라도 섞이면 표에 †로 표시
+        # DART 값(당기순이익, 지배 아님)이 한쪽이라도 섞이면 표에 †로 표시
         q["netYoyMixed"] = bool(prev_y and not (q.get("netIsParent") and prev_y.get("netIsParent")))
         q["opmYoyPp"] = _pp(q["opm"], prev_y["opm"]) if prev_y else None
         q["opmQoqPp"] = _pp(q["opm"], prev_q["opm"]) if prev_q else None
@@ -200,68 +205,164 @@ def _compute_rates(quarters, step=3):
     return quarters
 
 
-def _fetch_kis_quarters(code, kis_get):
-    """한투 손익계산서(분기)는 '연 단위 누적'이라 분기값으로 풀어서 돌려준다.
-    같은 회계연도 안에서는 누적 매출이 늘어나므로, 직전 분기 누적보다 작아지면
-    새 회계연도 1분기로 본다(결산월이 12월이 아닌 회사도 동작)."""
-    data = kis_income_raw(code, kis_get)
-    rows = data.get("output") or []
-    ytd = {}
-    for r in rows:
-        key = str(r.get("stac_yymm") or "")
-        rev, op = _num(r.get("sale_account")), _num(r.get("bsop_prti"))
-        if len(key) == 6 and rev is not None:
-            ytd[key] = (rev, op, _num(r.get("thtr_ntin")))
-    out = []
-    for key in sorted(ytd):
-        rev, op, net = ytd[key]
-        prev = ytd.get(_shift_key(key, -3))
-        if prev is not None and rev >= prev[0]:
-            rev_q = rev - prev[0]
-            op_q = op - prev[1] if op is not None and prev[1] is not None else None
-            net_q = net - prev[2] if net is not None and prev[2] is not None else None
-        elif prev is None and key[4:6] != "03":
-            continue  # 누적의 시작을 알 수 없는 맨 앞 분기
-        else:
-            rev_q, op_q, net_q = rev, op, net
-        out.append({
-            "key": key,
-            "period": f"{key[:4]}.{key[4:6]}",
-            "estimate": False,
-            "revenue": rev_q,
-            "opIncome": op_q,
-            "opm": round(op_q / rev_q * 100, 2) if op_q is not None and rev_q else None,
-            "netIncome": net_q,        # 한투는 지배/비지배 구분 없는 당기순이익
-            "netIsParent": False,
-        })
+# --- OpenDART 분기·연간 이력 (2026-12-14: 한투 재무 API가 11/11부터 OPSQ0001로 막혀 교체) ---
+DART_BASE = "https://opendart.fss.or.kr/api/"
+DART_YEARS = 8  # 올해 포함 8개 연도(최대 30여 개 분기, 예전 한투 이력과 비슷한 길이)
+DART_REPORTS = (("11013", 3), ("11012", 6), ("11014", 9), ("11011", 12))  # 1분기·반기·3분기·사업보고서
+_dart_corp = {"map": None, "at": 0.0}
+_dart_corp_lock = threading.Lock()
+_dart_rep_cache = {}  # (corp, year, reprt) -> (저장 시각, 행 dict 또는 None)
+
+
+def dart_key():
+    key = os.environ.get("DART_API_KEY", "").strip()
+    if not key:
+        try:
+            with open(os.path.expanduser("~/.config/jongbae/dart_key")) as f:
+                key = f.read().strip()
+        except OSError:
+            key = ""
+    return key
+
+
+def _dart_get(path, params, raw=False):
+    q = urllib.parse.urlencode(dict(params, crtfc_key=dart_key()))
+    req = urllib.request.Request(f"{DART_BASE}{path}?{q}", headers={"User-Agent": "Mozilla/5.0"})
+    with urllib.request.urlopen(req, timeout=30) as resp:
+        body = resp.read()
+    return body if raw else json.loads(body)
+
+
+def _dart_corp_code(code):
+    """종목코드 → DART 고유번호. 전체 목록(corpCode.xml, zip)을 하루 한 번 받아 상장사만 남긴다."""
+    with _dart_corp_lock:
+        if _dart_corp["map"] is None or time.time() - _dart_corp["at"] > 86400:
+            body = _dart_get("corpCode.xml", {}, raw=True)
+            z = zipfile.ZipFile(io.BytesIO(body))
+            xml = z.read(z.namelist()[0]).decode("utf-8", errors="replace")
+            m = {}
+            for blk in re.findall(r"<list>(.*?)</list>", xml, re.S):
+                sc = re.search(r"<stock_code>\s*(\d{6})\s*</stock_code>", blk)
+                cc = re.search(r"<corp_code>(\d+)</corp_code>", blk)
+                if sc and cc:
+                    m[sc.group(1)] = cc.group(1)
+            if not m:
+                status = re.search(r"<message>(.*?)</message>", xml)
+                raise RuntimeError(f"DART 고유번호 목록 오류: {status.group(1) if status else '빈 응답'}")
+            _dart_corp["map"], _dart_corp["at"] = m, time.time()
+        cc = _dart_corp["map"].get(code)
+    if not cc:
+        raise NoFinance("DART에 없는 종목입니다")
+    return cc
+
+
+def _dart_amount(v):
+    try:
+        return round(int(str(v).replace(",", "").strip()) / 1e8)  # 원 → 억원
+    except (TypeError, ValueError):
+        return None
+
+
+def _dart_report(cc, year, reprt):
+    """주요계정(fnlttSinglAcnt) 한 보고서의 손익 3개 값. 연결(CFS) 우선, 없으면 별도(OFS).
+    반환: {"rev","op","net"}(분기 보고서는 3개월 값) + 3분기는 누적 "revAdd" 등. 보고서가 없으면 None."""
+    key = (cc, year, reprt)
+    now = time.time()
+    hit = _dart_rep_cache.get(key)
+    this_year = (datetime.now(timezone.utc) + timedelta(hours=9)).year
+    # 지난 해 보고서는 바뀌지 않으니 오래 두고, 올해·작년(아직 안 나온 보고서 포함)은 6시간마다 다시 본다.
+    ttl = 30 * 86400 if year < this_year - 1 else FINANCE_TTL
+    if hit and now - hit[0] < ttl:
+        return hit[1]
+    d = _dart_get("fnlttSinglAcnt.json", {"corp_code": cc, "bsns_year": str(year), "reprt_code": reprt})
+    st = d.get("status")
+    if st == "013":  # 조회된 데이터 없음(아직 제출 전 등)
+        out = None
+    elif st != "000":
+        raise RuntimeError(f"DART {st} {d.get('message')}")
+    else:
+        rows = d.get("list") or []
+        fs = "CFS" if any(r.get("fs_div") == "CFS" for r in rows) else "OFS"
+        out = {}
+        for r in rows:
+            if r.get("fs_div") != fs:
+                continue
+            nm = (r.get("account_nm") or "").replace(" ", "")
+            if nm in ("매출액", "수익(매출액)", "영업수익", "매출"):
+                k = "rev"
+            elif nm.startswith("영업이익"):
+                k = "op"
+            elif nm.startswith("당기순이익"):
+                k = "net"
+            else:
+                continue
+            if k in out:
+                continue  # 당기순이익이 두 줄일 때 첫 줄
+            out[k] = _dart_amount(r.get("thstrm_amount"))
+            out[k + "Add"] = _dart_amount(r.get("thstrm_add_amount"))
+        if out.get("rev") is None and out.get("op") is not None:
+            # 주요계정에 매출 줄이 없는 해가 있다(카카오 2023년 이전 등) → 전체 재무제표에서 매출만 찾는다.
+            try:
+                full = _dart_get("fnlttSinglAcntAll.json", {"corp_code": cc, "bsns_year": str(year),
+                                                            "reprt_code": reprt, "fs_div": fs})
+                for r in full.get("list") or []:
+                    nm = (r.get("account_nm") or "").replace(" ", "")
+                    if r.get("sj_div") in ("IS", "CIS") and (r.get("account_id") == "ifrs-full_Revenue"
+                                                             or nm in ("매출액", "수익(매출액)", "영업수익", "매출")):
+                        out["rev"] = _dart_amount(r.get("thstrm_amount"))
+                        out["revAdd"] = _dart_amount(r.get("thstrm_add_amount"))
+                        break
+            except Exception:
+                pass
+        if out.get("rev") is None:
+            out = None
+    _dart_rep_cache[key] = (now, out)
     return out
 
 
-def _fetch_kis_annual(code, kis_get):
-    """한투 손익계산서(연간) — 연 단위 값이라 누적 풀이가 필요 없다."""
-    rows = kis_income_raw(code, kis_get, "0").get("output") or []
-    out = []
-    for r in rows:
-        key = str(r.get("stac_yymm") or "")
-        rev, op, net = _num(r.get("sale_account")), _num(r.get("bsop_prti")), _num(r.get("thtr_ntin"))
-        if len(key) != 6 or rev is None:
-            continue
-        out.append({
-            "key": key,
-            "period": f"{key[:4]}.{key[4:6]}",
-            "estimate": False,
-            "revenue": rev,
-            "opIncome": op,
-            "opm": round(op / rev * 100, 2) if op is not None and rev else None,
-            "netIncome": net,
-            "netIsParent": False,
-        })
-    return sorted(out, key=lambda q: q["key"])
+def _dart_quarter_row(key, rev, op, net):
+    return {
+        "key": key,
+        "period": f"{key[:4]}.{key[4:6]}",
+        "estimate": False,
+        "revenue": rev,
+        "opIncome": op,
+        "opm": round(op / rev * 100, 2) if op is not None and rev else None,
+        "netIncome": net,          # DART 주요계정 당기순이익(지배 구분 없음)
+        "netIsParent": False,
+    }
+
+
+def _fetch_dart_history(code):
+    """DART 분기·연간 손익(억원). 12월 결산 기준으로 분기 끝 달을 붙인다.
+    4분기 = 사업보고서(연간) − 3분기 누적. 반환 (quarters, annual)."""
+    if not dart_key():
+        raise RuntimeError("DART 키가 없습니다")
+    cc = _dart_corp_code(code)
+    this_year = (datetime.now(timezone.utc) + timedelta(hours=9)).year
+    jobs = [(y, rc, m) for y in range(this_year - DART_YEARS + 1, this_year + 1) for rc, m in DART_REPORTS]
+    with ThreadPoolExecutor(max_workers=4) as ex:
+        reps = list(ex.map(lambda j: _dart_report(cc, j[0], j[1]), jobs))
+    by = {(y, m): r for (y, _, m), r in zip(jobs, reps)}
+    quarters, annual = [], []
+    for y in range(this_year - DART_YEARS + 1, this_year + 1):
+        for m in (3, 6, 9):
+            r = by.get((y, m))
+            if r:
+                quarters.append(_dart_quarter_row(f"{y}{m:02d}", r.get("rev"), r.get("op"), r.get("net")))
+        a, q3 = by.get((y, 12)), by.get((y, 9))
+        if a:
+            annual.append(_dart_quarter_row(f"{y}12", a.get("rev"), a.get("op"), a.get("net")))
+            if q3 and q3.get("revAdd") is not None:
+                sub = lambda k: a.get(k) - q3.get(k + "Add") if a.get(k) is not None and q3.get(k + "Add") is not None else None
+                quarters.append(_dart_quarter_row(f"{y}12", sub("rev"), sub("op"), sub("net")))
+    quarters.sort(key=lambda q: q["key"])
+    return quarters, annual
 
 
 def _merge_quarters(naver, kis):
-    """네이버(최근 5개 분기+컨센서스)와 한투(최대 30개 분기)를 키로 합친다. 겹치는 분기는
-    네이버 값을 쓴다(화면에서 사용자가 보는 값과 같게). 한투가 없으면 네이버만."""
+    """네이버(최근 5개 분기+컨센서스)와 DART(최대 8년)를 키로 합친다. 겹치는 분기는
+    네이버 값을 쓴다(화면에서 사용자가 보는 값과 같게). DART가 없으면 네이버만."""
     merged = {q["key"]: q for q in kis}
     for q in naver:
         merged[q["key"]] = q
@@ -538,15 +639,17 @@ def kis_income_raw(code, kis_get, div="1"):
 
 
 def analyze(code, kis_get=None):
-    """kis_get: server.py의 kis_get. 있으면 한투 손익계산서로 최대 30개 분기 이력을 붙인다."""
+    """분기 실적은 네이버(최근 5개 분기+컨센서스)에 DART 이력(최대 8년)을 붙인다.
+    kis_get은 예전 한투 이력용 인자로, 지금은 쓰지 않는다(호환용)."""
     naver = _cached(("fin", code), FINANCE_TTL, lambda: _fetch_finance(code))
-    kis, history_note = [], None
-    if kis_get is not None:
-        try:
-            kis = _cached(("kis", code), FINANCE_TTL, lambda: _fetch_kis_quarters(code, kis_get))
-        except Exception as e:
-            history_note = f"한투 분기 이력을 불러오지 못해 최근 5개 분기만 사용했습니다 ({e})"
-    # 한투 누적값은 사업 분할/재분류로 소급 수정된 분기가 반영되지 않을 수 있다.
+    kis, dart_annual, history_note = [], [], None
+    try:
+        kis, dart_annual = _cached(("dart", code), FINANCE_TTL, lambda: _fetch_dart_history(code))
+    except NoFinance:
+        history_note = "DART에 없는 종목이라 최근 5개 분기만 사용했습니다"
+    except Exception as e:
+        history_note = f"DART 분기 이력을 불러오지 못해 최근 5개 분기만 사용했습니다 ({e})"
+    # DART 값은 공시 당시 값이라 사업 분할/재분류로 소급 수정된 분기가 반영되지 않을 수 있다.
     # 네이버와 겹치는 분기에서 매출이 3% 넘게 어긋나면 경고를 붙인다.
     kis_by = {q["key"]: q for q in kis}
     mismatched = []
@@ -568,7 +671,7 @@ def analyze(code, kis_get=None):
     stage_qoq = _judge(quarters, weekly, "qoq")
     notes = [history_note] if history_note else []
     if mismatched:
-        notes.append(f"한투 이력과 네이버 값이 {', '.join(mismatched)}에서 어긋남 (소급 수정 종목일 수 있어 과거 증가율은 참고만)")
+        notes.append(f"DART 이력과 네이버 값이 {', '.join(mismatched)}에서 어긋남 (소급 수정 종목일 수 있어 과거 증가율은 참고만)")
     text, tone = _trend(stage["earnings"], stage_qoq["earnings"], weekly)
     flags, cons_tags = [], []
     for f in stage["flags"] + stage_qoq["flags"]:
@@ -592,12 +695,9 @@ def analyze(code, kis_get=None):
     annual, annual_note = [], None
     try:
         a_naver = _cached(("fin", code, "annual"), FINANCE_TTL, lambda: _fetch_finance(code, "annual"))
-        a_kis = []
-        if kis_get is not None:
-            try:
-                a_kis = _cached(("kis", code, "annual"), FINANCE_TTL, lambda: _fetch_kis_annual(code, kis_get))
-            except Exception:
-                annual_note = "한투 연간 이력을 불러오지 못해 네이버의 최근 3개 연도만 사용했습니다"
+        a_kis = dart_annual
+        if not a_kis and history_note:
+            annual_note = "DART 연간 이력을 불러오지 못해 네이버의 최근 3개 연도만 사용했습니다"
         annual = _compute_rates(_merge_quarters(a_naver, a_kis), step=12)
     except Exception as e:
         annual_note = f"연간 실적을 불러오지 못했습니다 ({e})"
