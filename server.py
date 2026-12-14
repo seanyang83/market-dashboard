@@ -1394,6 +1394,31 @@ FRED_CACHE_TTL = 6 * 3600
 _fred_cache = {}   # series -> (ts, [(date, value)])
 _fred_fail = {}    # series -> 마지막 실패 시각
 _fred_lock = threading.Lock()
+# 2026-12-14: FRED가 요청마다 9~10초 걸려(Render·맥 curl 모두) 8초 제한에 다 걸렸다 → 25초로 늘리고,
+# 기록판·위기판이 쓰는 시리즈를 서버 시작 때와 5시간마다 미리 받아 둔다(사용자가 기다리지 않게).
+FRED_TIMEOUT = 25
+FRED_PREWARM = (("DGS2", "1999-01-01"), ("DFEDTAR", "1999-01-01"), ("DFEDTARU", "1999-01-01"), ("DGS10", "1999-01-01"),
+                ("XTEXVA01KRM667S", "1998-01-01"), ("CPIAUCSL", "1997-01-01"), ("CPILFESL", "1997-01-01"), ("NASDAQCOM", "1999-01-01"),
+                ("BAA10Y", "2025-01-01"), ("BAMLH0A0HYM2", "2025-01-01"), ("BAMLC0A0CM", "2025-01-01"))
+
+
+def _fred_prewarm_loop():
+    from concurrent.futures import ThreadPoolExecutor
+    while True:
+        def one(a):
+            sid, st = a
+            with _fred_lock:
+                hit = _fred_cache.get(sid)
+                if hit:   # 캐시를 지우지 않고 시각만 오래되게 해서 새로 받게 한다(실패하면 옛 값이 남는다)
+                    _fred_cache[sid] = (0, hit[1])
+                _fred_fail.pop(sid, None)
+            try:
+                _fetch_fred_series(sid, st)
+            except Exception as e:
+                print("[fred prewarm]", sid, e)
+        with ThreadPoolExecutor(max_workers=4) as ex:
+            list(ex.map(one, FRED_PREWARM))
+        time.sleep(5 * 3600)
 CRISIS_SPREAD_WIN = 65        # 확산 판정: 최근 65 관측 최저 대비
 CRISIS_SPREAD_RISE = 0.6      # +0.6%p 이상이면 확산 (BAA10Y 1990~ 검증값)
 CRISIS_RETRACE = 0.5          # 확산분의 50% 이상 되돌리면 "꺾임" (25%·33%는 가짜 신호가 더 많아 50% 채택)
@@ -1416,7 +1441,7 @@ def _fetch_fred_series(series, start="2025-01-01"):
         # 주의: FRED는 파이썬 요청에 임의의 User-Agent("Mozilla/5.0", "market-dashboard/1.0" 등)를 달면 응답하지 않고
         # 붙잡는다(2026-11-10 확인). 기본 UA(Python-urllib)와 curl UA는 0.1초라서 헤더를 건드리지 않는다.
         req = urllib.request.Request(FRED_CSV_URL % (series, start))
-        with urllib.request.urlopen(req, timeout=8) as resp:
+        with urllib.request.urlopen(req, timeout=FRED_TIMEOUT) as resp:
             text = resp.read().decode("utf-8", errors="replace")
         out = []
         for line in text.strip().splitlines()[1:]:
@@ -5382,6 +5407,7 @@ if __name__ == "__main__":
     threading.Thread(target=_regime_scheduler, daemon=True).start()
     threading.Thread(target=_breadth_scheduler, daemon=True).start()
     threading.Thread(target=_align_scheduler, daemon=True).start()
+    threading.Thread(target=_fred_prewarm_loop, daemon=True).start()
     with Server((HOST, PORT), Handler) as httpd:
         print(f"Serving dashboard on http://{HOST}:{PORT}")
         httpd.serve_forever()
