@@ -3766,13 +3766,13 @@ class Handler(http.server.SimpleHTTPRequestHandler):
     def handle_ops_kis_raw(self):
         # 운영/탐색용: 한투 시세 조회 API(읽기 전용 GET)를 그대로 호출해 원본 응답 앞부분을 돌려준다.
         # 예) /api/ops/kis-raw?key=..&path=/uapi/domestic-stock/v1/quotations/inquire-index-daily-price&tr=FHPUP02120000&p.FID_INPUT_ISCD=0013...
-        # path는 quotations 아래만 허용. TELEGRAM_SUMMARY_KEY로 보호.
+        # path는 quotations·finance 아래만 허용(finance는 2026-12-14 재무 API 오류 점검용으로 추가). TELEGRAM_SUMMARY_KEY로 보호.
         if not TELEGRAM_SUMMARY_KEY or self.query_param("key") != TELEGRAM_SUMMARY_KEY:
             self.send_json(403, {"error": "forbidden"})
             return
         path, tr = self.query_param("path"), self.query_param("tr")
-        if not path.startswith("/uapi/domestic-stock/v1/quotations/") or not re.fullmatch(r"[A-Za-z0-9]{6,20}", tr or ""):
-            self.send_json(400, {"error": "path(quotations 아래)와 tr 필요"})
+        if not path.startswith(("/uapi/domestic-stock/v1/quotations/", "/uapi/domestic-stock/v1/finance/")) or not re.fullmatch(r"[A-Za-z0-9]{6,20}", tr or ""):
+            self.send_json(400, {"error": "path(quotations·finance 아래)와 tr 필요"})
             return
         q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
         params = {k[2:]: v[0] for k, v in q.items() if k.startswith("p.")}
