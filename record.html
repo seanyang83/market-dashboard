@@ -638,43 +638,54 @@
       (x.kospi ? '<br>코스피 월말 ' + fmt(x.kospi, 0) + (x.kret == null ? '' : ' (그달 ' + pct(x.kret) + ')') : '') +
       (x.prov ? '<br><span style="color:var(--pend)">잠정: 이 달 수출이 아직 없어 ' + x.exMonth.replace('-', '.') + ' 값으로 판정</span>' : '');
   }
+  var regSpan = 3, regChartMs = [];   // regSpan: 차트에 이어 그릴 연수(끝 = 고른 해 12월), regChartMs: 차트 칸 순서(클릭용)
   function regChart(y) {
-    var ms = REG.months.filter(function (x) { return x.m.slice(0, 4) === String(y); });
+    var yS = y - regSpan + 1, ms = REG.months.filter(function (x) { var yy = +x.m.slice(0, 4); return yy >= yS && yy <= y; });
+    regChartMs = ms;
     if (!ms.length) return '';
-    var W = 360, H = 190, L = 30, R = 34, T = 8, B = 160, n = 12, cw = (W - L - R) / n;
+    var W = 360, H = 190, L = 30, R = 34, T = 8, B = 160, n = regSpan === 1 ? 12 : ms.length, cw = (W - L - R) / n;
+    var slot = function (x) { return regSpan === 1 ? +x.m.slice(5) - 1 : ms.indexOf(x); };
     var X = function (i) { return L + cw * i + cw / 2; };
     var rmax = 0, rmin = 99, kmin = Infinity, kmax = 0;
     ms.forEach(function (x) { [x.y2, x.ff].forEach(function (v) { if (v == null) return; if (v > rmax) rmax = v; if (v < rmin) rmin = v; }); if (x.kospi) { kmin = Math.min(kmin, x.kospi); kmax = Math.max(kmax, x.kospi); } });
     rmax = Math.ceil(rmax * 2 + 0.5) / 2; rmin = Math.max(0, Math.floor(rmin * 2 - 0.5) / 2);
     var YR = function (v) { return B - (v - rmin) / (rmax - rmin || 1) * (B - T); };
-    var kp = (kmax - kmin) * 0.1 || kmax * 0.05; kmin -= kp; kmax += kp;
-    var YK = function (v) { return B - (v - kmin) / (kmax - kmin) * (B - T); };
+    var useLog = kmax / kmin > 1.8, kp = useLog ? 0.06 : ((kmax - kmin) * 0.1 || kmax * 0.05);
+    var ka = useLog ? Math.log(kmin) - kp : kmin - kp, kb = useLog ? Math.log(kmax) + kp : kmax + kp;
+    var YK = function (v) { return B - ((useLog ? Math.log(v) : v) - ka) / (kb - ka) * (B - T); };
     var g = '';
     ms.forEach(function (x) {
-      var i = +x.m.slice(5) - 1;
-      g += '<rect x="' + (L + cw * i + 0.5).toFixed(1) + '" y="' + T + '" width="' + (cw - 1).toFixed(1) + '" height="' + (B - T) + '" fill="' + (x.regime ? RCOL[x.regime] : 'transparent') + '" opacity="' + (x.prov ? .3 : .5) + '"/>';
-      g += '<text x="' + X(i).toFixed(1) + '" y="' + (B + 12) + '" text-anchor="middle">' + (i + 1) + '월</text>';
-      if (x.regime) g += '<text x="' + X(i).toFixed(1) + '" y="' + (B + 24) + '" text-anchor="middle" style="font-weight:700;fill:var(--text)">' + RSHORT[x.regime] + (x.prov ? '*' : '') + '</text>';
-      if (x.ffchg && ms.indexOf(x) >= 0) { /* 연준 변경 표시는 아래에서 */ }
+      var i = slot(x);
+      g += '<rect x="' + (L + cw * i).toFixed(2) + '" y="' + T + '" width="' + (regSpan === 1 ? cw - 1 : cw + 0.8).toFixed(2) + '" height="' + (B - T) + '" fill="' + (x.regime ? RCOL[x.regime] : 'transparent') + '" opacity="' + (x.prov ? .3 : .5) + '"/>';
+      if (regSpan === 1) {
+        g += '<text x="' + X(i).toFixed(1) + '" y="' + (B + 12) + '" text-anchor="middle">' + (i + 1) + '월</text>';
+        if (x.regime) g += '<text x="' + X(i).toFixed(1) + '" y="' + (B + 24) + '" text-anchor="middle" style="font-weight:700;fill:var(--text)">' + RSHORT[x.regime] + (x.prov ? '*' : '') + '</text>';
+      } else if (x.m.slice(5) === '01') {
+        var step = regSpan <= 5 ? 1 : regSpan <= 10 ? 2 : 5;
+        g += '<line x1="' + (L + cw * i).toFixed(1) + '" x2="' + (L + cw * i).toFixed(1) + '" y1="' + T + '" y2="' + B + '" stroke="var(--card-bg)" stroke-width="1.2"/>';
+        if (+x.m.slice(0, 4) % step === 0) g += '<text x="' + (L + cw * i + 2).toFixed(1) + '" y="' + (B + 12) + '">' + (regSpan <= 5 ? x.m.slice(0, 4) : "'" + x.m.slice(2, 4)) + '</text>';
+      }
     });
     for (var v = rmin; v <= rmax + 1e-9; v += (rmax - rmin > 3 ? 1 : 0.5)) g += '<line x1="' + L + '" x2="' + (W - R) + '" y1="' + YR(v).toFixed(1) + '" y2="' + YR(v).toFixed(1) + '" stroke="var(--border)"/><text x="' + (L - 3) + '" y="' + (YR(v) + 3).toFixed(1) + '" text-anchor="end">' + v.toFixed(v % 1 ? 1 : 0) + '%</text>';
-    // 기준금리(계단), 2년물(선), 코스피(점선, 오른쪽 축)
+    // 기준금리(계단), 2년물(선), 코스피(점선, 오른쪽 축). 여러 해는 끊지 않고 이어 그린다.
     var fs = '', y2p = [], kpp = [];
-    ms.forEach(function (x, k) {
-      var i = +x.m.slice(5) - 1;
+    ms.forEach(function (x) {
+      var i = slot(x);
       if (x.ff != null) fs += (fs ? 'L' : 'M') + (L + cw * i).toFixed(1) + ' ' + YR(x.ff).toFixed(1) + 'L' + (L + cw * (i + 1)).toFixed(1) + ' ' + YR(x.ff).toFixed(1);
       y2p.push(X(i).toFixed(1) + ',' + YR(x.y2).toFixed(1));
       if (x.kospi) kpp.push(X(i).toFixed(1) + ',' + YK(x.kospi).toFixed(1));
       var prev = REG.months[REG.months.indexOf(x) - 1];
-      if (prev && prev.ff != null && x.ff != null && x.ff !== prev.ff) g += '<text x="' + X(i).toFixed(1) + '" y="' + (YR(x.ff) + (x.ff > prev.ff ? -5 : 11)).toFixed(1) + '" text-anchor="middle" style="font-weight:700;fill:' + (x.ff > prev.ff ? 'var(--up)' : 'var(--blue)') + '">' + (x.ff > prev.ff ? '▲' : '▼') + '</text>';
+      if (regSpan <= 3 && prev && prev.ff != null && x.ff != null && x.ff !== prev.ff) g += '<text x="' + X(i).toFixed(1) + '" y="' + (YR(x.ff) + (x.ff > prev.ff ? -5 : 11)).toFixed(1) + '" text-anchor="middle" style="font-weight:700;fill:' + (x.ff > prev.ff ? 'var(--up)' : 'var(--blue)') + '">' + (x.ff > prev.ff ? '▲' : '▼') + '</text>';
     });
-    g += '<path d="' + fs + '" fill="none" stroke="var(--text)" stroke-width="2"/>';
-    g += '<polyline points="' + y2p.join(' ') + '" fill="none" stroke="#7c3aed" stroke-width="1.8"/>';
-    if (kpp.length) g += '<polyline points="' + kpp.join(' ') + '" fill="none" stroke="var(--up)" stroke-width="1.5" stroke-dasharray="4 3"/>';
-    [kmin + kp, (kmin + kmax) / 2, kmax - kp].forEach(function (v) { if (isFinite(v)) g += '<text x="' + (W - R + 3) + '" y="' + (YK(v) + 3).toFixed(1) + '" style="fill:var(--up)">' + fmt(v, 0) + '</text>'; });
-    if (regSel && regSel.slice(0, 4) === String(y)) { var si = +regSel.slice(5) - 1; g += '<rect x="' + (L + cw * si + 0.5).toFixed(1) + '" y="' + T + '" width="' + (cw - 1).toFixed(1) + '" height="' + (B - T) + '" fill="none" stroke="var(--text)" stroke-width="1.5"/>'; }
+    g += '<path d="' + fs + '" fill="none" stroke="var(--text)" stroke-width="' + (regSpan > 5 ? 1.4 : 2) + '"/>';
+    g += '<polyline points="' + y2p.join(' ') + '" fill="none" stroke="#7c3aed" stroke-width="' + (regSpan > 5 ? 1.2 : 1.8) + '"/>';
+    if (kpp.length) g += '<polyline points="' + kpp.join(' ') + '" fill="none" stroke="var(--up)" stroke-width="1.5"' + (regSpan > 5 ? '' : ' stroke-dasharray="4 3"') + '/>';
+    var kt = useLog ? [kmin, Math.sqrt(kmin * kmax), kmax] : [kmin, (kmin + kmax) / 2, kmax];
+    kt.forEach(function (v) { if (isFinite(v)) g += '<text x="' + (W - R + 3) + '" y="' + (YK(v) + 3).toFixed(1) + '" style="fill:var(--up)">' + fmt(v, 0) + '</text>'; });
+    var sx = null; ms.forEach(function (x) { if (x.m === regSel) sx = slot(x); });
+    if (sx != null) g += '<rect x="' + (L + cw * sx).toFixed(2) + '" y="' + T + '" width="' + Math.max(cw - (regSpan === 1 ? 1 : 0), 1.5).toFixed(2) + '" height="' + (B - T) + '" fill="none" stroke="var(--text)" stroke-width="1.5"/>';
     return '<svg class="ch" id="regsv" viewBox="0 0 ' + W + ' ' + H + '">' + g + '</svg>' +
-      '<div class="legend" style="margin-top:4px"><span class="lg" style="cursor:default"><i style="background:var(--text);border-radius:0;height:2px"></i>미국 기준금리(상단)</span><span class="lg" style="cursor:default"><i style="background:#7c3aed;border-radius:0;height:2px"></i>미국 2년물</span><span class="lg" style="cursor:default"><i style="background:var(--up);border-radius:0;height:2px"></i>코스피(오른쪽)</span></div>';
+      '<div class="legend" style="margin-top:4px"><span class="lg" style="cursor:default"><i style="background:var(--text);border-radius:0;height:2px"></i>미국 기준금리(상단)</span><span class="lg" style="cursor:default"><i style="background:#7c3aed;border-radius:0;height:2px"></i>미국 2년물</span><span class="lg" style="cursor:default"><i style="background:var(--up);border-radius:0;height:2px"></i>코스피(오른쪽' + (useLog ? ', 로그' : '') + ')</span></div>';
   }
   function renderReg() {
     if (!REG) return;
@@ -689,7 +700,10 @@
     h += '<details class="rfold" id="rrot"' + (regRotOpen ? ' open' : '') + '><summary>장세 순서 ' + RORDER.map(function (o) { return '<span class="rc rchip' + (o[0] === sel.regime ? ' sel' : '') + '" style="background:' + RCOL[o[0]] + '">' + o[0] + '</span>'; }).join('<span class="rar">→</span>') + '<span class="rar">→ 다시 금융</span></summary>' +
       RORDER.map(function (o, i) { return '<div class="rstep' + (o[0] === sel.regime ? ' on' : '') + '"><b>' + (i + 1) + '. ' + o[0] + '장세</b> <span class="muted">' + o[1] + '</span><div>' + o[2] + '</div></div>'; }).join('') +
       '<div class="rstep muted">실제로는 순서를 건너뛰거나(금융→역금융) 되돌아가기도 하고, 한 장세가 몇 년 가기도 한다.</div></details>';
-    h += '<div class="ryr"><button id="rprev"' + (regYear <= y0 ? ' disabled' : '') + '>◀</button>' + regYear + '년<button id="rnext"' + (regYear >= y1 ? ' disabled' : '') + '>▶</button></div>';
+    var spans = [[1, '1년'], [3, '3년'], [5, '5년'], [y1 - y0 + 1, '전체']];
+    if (regSpan > y1 - y0 + 1) regSpan = y1 - y0 + 1;
+    h += '<div class="ryr"><button id="rprev"' + (regYear - regSpan + 1 <= y0 ? ' disabled' : '') + '>◀</button>' + (regSpan === 1 ? regYear : (regYear - regSpan + 1) + '~' + regYear) + '년<button id="rnext"' + (regYear >= y1 ? ' disabled' : '') + '>▶</button>' +
+      '<span class="seg" style="margin-left:auto">' + spans.map(function (o) { return '<button data-span="' + o[0] + '"' + (o[0] === regSpan ? ' class="on"' : '') + '>' + o[1] + '</button>'; }).join('') + '</span></div>';
     h += regChart(regYear);
     // 전체 달력(최근 해가 위), 접힘
     h += '<details class="rfold" id="rgrd"' + (regGridOpen ? ' open' : '') + '><summary>' + y0 + '년부터 전체 달력</summary><div class="rgrid"><span></span>';
@@ -716,13 +730,18 @@
     $('rgrd').addEventListener('toggle', function () { regGridOpen = $('rgrd').open; });
     $('rprev').addEventListener('click', function () { regYear--; renderReg(); });
     $('rnext').addEventListener('click', function () { regYear++; renderReg(); });
-    Array.prototype.forEach.call($('reg').querySelectorAll('.rc[data-m]'), function (el) { el.addEventListener('click', function () { regSel = el.getAttribute('data-m'); regYear = +regSel.slice(0, 4); renderReg(); }); });
+    Array.prototype.forEach.call($('reg').querySelectorAll('.rc[data-m]'), function (el) { el.addEventListener('click', function () { regSel = el.getAttribute('data-m'); var sy = +regSel.slice(0, 4); if (sy > regYear || sy < regYear - regSpan + 1) regYear = Math.max(sy, Math.min(y1, y0 + regSpan - 1)); renderReg(); }); });
     Array.prototype.forEach.call($('reg').querySelectorAll('.yr'), function (el) { el.addEventListener('click', function () { regYear = +el.getAttribute('data-y'); renderReg(); }); });
+    Array.prototype.forEach.call($('reg').querySelectorAll('.ryr .seg button'), function (el) { el.addEventListener('click', function () {
+      regSpan = +el.getAttribute('data-span');
+      if (regSpan > 1 && regYear - regSpan + 1 < y0) regYear = Math.min(y1, y0 + regSpan - 1);
+      renderReg();
+    }); });
     var sv = $('regsv');
     if (sv) sv.addEventListener('click', function (ev) {
-      var r = sv.getBoundingClientRect(), xx = (ev.clientX - r.left) / r.width * 360, i = Math.floor((xx - 30) / ((360 - 64) / 12));
-      if (i < 0 || i > 11) return;
-      var k = regYear + '-' + ('0' + (i + 1)).slice(-2);
+      var r = sv.getBoundingClientRect(), xx = (ev.clientX - r.left) / r.width * 360, n = regSpan === 1 ? 12 : regChartMs.length, i = Math.floor((xx - 30) / ((360 - 64) / n));
+      if (i < 0 || i >= n) return;
+      var k = regSpan === 1 ? regYear + '-' + ('0' + (i + 1)).slice(-2) : regChartMs[i].m;
       if (byM[k]) { regSel = k; renderReg(); }
     });
   }
