@@ -978,4 +978,4 @@ Render 유료 인스턴스(항상 켜짐) + 서버 안 스케줄러로 모든 �
 - `_fetch_us_calendar`: 30분 캐시, 실패하면 5분 뒤 재시도하고 그동안 마지막 성공본을 쓴다. 실패 사유는 응답 `calError`로 오고 띠 아래 한 줄로 표시된다(json 일정은 그대로 나온다).
 - `build_ics_events`: 줄 이어붙이기, DTSTART(UTC·Asia/Seoul·America/New_York·그 외 zoneinfo), 종일 일정(한국 22:30에 두고 화면엔 '종일'), RRULE(DAILY/WEEKLY+BYDAY/MONTHLY/YEARLY, INTERVAL·COUNT·UNTIL), EXDATE, RECURRENCE-ID, 취소 일정 제외.
 - 중복: 제목에서 FOMC·CPI·PCE·고용을 찾아, json과 같은 날 같은 종류면 캘린더 쪽을 뺀다. 캘린더의 FOMC·CPI는 크게(imp 2) 표시.
-- 12/15 처음 붙일 때 공개 주소가 404였다(캘린더 '공개 사용' 설정 전). 설정 후 확인 필요.
+- 12/15: 공개 주소는 404여서 사용자가 비공개 iCal 주소를 Render `US_CAL_ICS_URL`에 넣었다. 확인은 `/api/ops/us-cal?key=`(텔레 요약 키): 1054건 중 45일 안 13건 읽힘. 캘린더엔 미국 외 일정(일본 금리, 삼성, 휴장 등)도 있고 그대로 띠에 나온다.
