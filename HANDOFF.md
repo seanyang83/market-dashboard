@@ -979,3 +979,7 @@ Render 유료 인스턴스(항상 켜짐) + 서버 안 스케줄러로 모든 �
 - `build_ics_events`: 줄 이어붙이기, DTSTART(UTC·Asia/Seoul·America/New_York·그 외 zoneinfo), 종일 일정(한국 22:30에 두고 화면엔 '종일'), RRULE(DAILY/WEEKLY+BYDAY/MONTHLY/YEARLY, INTERVAL·COUNT·UNTIL), EXDATE, RECURRENCE-ID, 취소 일정 제외.
 - 중복: 제목에서 FOMC·CPI·PCE·고용을 찾아, json과 같은 날 같은 종류면 캘린더 쪽을 뺀다. 캘린더의 FOMC·CPI는 크게(imp 2) 표시.
 - 12/15: 공개 주소는 404여서 사용자가 비공개 iCal 주소를 Render `US_CAL_ICS_URL`에 넣었다. 확인은 `/api/ops/us-cal?key=`(텔레 요약 키): 1054건 중 45일 안 13건 읽힘. 캘린더엔 미국 외 일정(일본 금리, 삼성, 휴장 등)도 있고 그대로 띠에 나온다.
+
+## 54. 기록판 '미국 금리와 코스피' 카드 삭제 (2026-12-15)
+- 사용자 요청으로 record.html에서 카드(#rate)와 renderRate·loadRate 등 전용 코드를 지웠다. 서버 `/api/record/rates`와 FRED 미리 받기 목록은 그대로 둔다(다시 살릴 때 화면만 붙이면 됨).
+- 종베 일정 띠: 제목 "주식 주요 일정", 범위 30일→2주(같은 날).

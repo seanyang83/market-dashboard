@@ -138,7 +138,6 @@
   <div id="iss"></div>
   <div class="card cyctog" id="cyctog" role="button" tabindex="0" aria-expanded="false"><h2 style="margin:0"><span>미국 선거 사이클 <small id="cycsub">불러오는 중…</small></span><span id="cycch" style="font-size:14px;color:var(--sub)">▸</span></h2></div>
   <div id="cycbox" hidden><div id="cal"></div><div id="mid"></div></div>
-  <div id="rate"></div>
 </div>
 <script>
 (function () {
@@ -306,7 +305,7 @@
   }
   function loadIss() {
     apiGet('/api/record/issues').then(function (j) {
-      j.T = j.closes.d.map(issT); ISS = j; renderIss(); renderRate();
+      j.T = j.closes.d.map(issT); ISS = j; renderIss();
     }).catch(function (e) { ISS = null; $('iss').innerHTML = '<div class="card"><h2>코스피 이슈 타임라인</h2><div class="note warn">불러오지 못했습니다: ' + esc(e.message) + '</div></div>'; });
   }
 
@@ -436,185 +435,6 @@
   function loadMid() {
     apiGet('/api/record/cycle').then(function (j) { CYC = j; $('cycsub').textContent = '올해 ' + j.thisYear + ' · ' + POS_SHORT[j.curPos] + ' · 눌러서 펼치기'; renderCal(); renderMid(); }).catch(function (e) {
       CYC = null; $('cycsub').textContent = '불러오지 못했습니다'; $('cal').innerHTML = ''; $('mid').innerHTML = '<div class="card"><h2>미국 선거 사이클 비교</h2><div class="note warn">불러오지 못했습니다: ' + esc(e.message) + '</div></div>';
-    });
-  }
-
-  // ---------- 미국 금리와 코스피 ----------
-  var RATE = null, rateRange = 0, rateZoom = null, rateShow = { y10: true, cpi: true, core: false, ndq: true };   // rateZoom: 드래그로 고른 [시작ms, 끝ms]
-  function isoT(s) { return Date.UTC(+s.slice(0, 4), +s.slice(5, 7) - 1, +s.slice(8, 10)); }
-  function ym(s) { return "'" + s.slice(2, 4) + '.' + s.slice(5, 7); }
-  function ym6(s) { return "'" + s.slice(2, 4) + '.' + s.slice(4, 6); }
-  function lowerIdx(a, v) { var lo = 0, hi = a.length; while (lo < hi) { var m = (lo + hi) >> 1; if (a[m] < v) lo = m + 1; else hi = m; } return lo; }   // 오름차순 배열에서 v 이상인 첫 위치
-  function timeLabels(t0, t1, X, yy) {   // 기간 길이에 맞춘 가로축 글자(6개월 미만은 날짜, 2.5년 이하는 분기, 그 이상은 연도)
-    var spanY = (t1 - t0) / (365.25 * 864e5), o = '', y, k;
-    var tx = function (t, s, a) { return '<text x="' + X(t).toFixed(1) + '" y="' + yy + '" text-anchor="' + (a || 'middle') + '">' + s + '</text>'; };
-    if (spanY < 0.5) { for (k = 0; k <= 4; k++) { var xt = t0 + (t1 - t0) * k / 4; o += tx(xt, issFmt(xt), k === 0 ? 'start' : k === 4 ? 'end' : 'middle'); } }
-    else if (spanY <= 2.5) { for (y = new Date(t0).getUTCFullYear(); y <= new Date(t1).getUTCFullYear(); y++) for (var mm = 0; mm < 12; mm += 3) { var tt = Date.UTC(y, mm, 1); if (tt >= t0 && tt <= t1) o += tx(tt, "'" + String(y).slice(2) + '.' + ('0' + (mm + 1)).slice(-2)); } }
-    else { var stepY = spanY <= 9 ? 1 : spanY <= 18 ? 2 : 5; for (y = new Date(t0).getUTCFullYear(); y <= new Date(t1).getUTCFullYear(); y++) { if (y % stepY) continue; var ty = Date.UTC(y, 0, 1); if (ty >= t0 && ty <= t1) o += tx(ty, "'" + String(y).slice(2)); } }
-    return o;
-  }
-  function renderRate() {
-    if (!RATE || !ISS) return;
-    var Rt = RATE, T = ISS.T, cv = ISS.closes.v, n = T.length, tEnd = T[n - 1], t1 = tEnd, t0 = rateRange ? tEnd - rateRange * 365.25 * 864e5 : T[0];
-    if (rateZoom) { t0 = rateZoom[0]; t1 = rateZoom[1]; }
-    var W = 360, H = 300, L = 36, Rg = 8, topT = 8, topB = 172, botT = 194, botB = 274;
-    var X = function (t) { return L + (t - t0) / (t1 - t0) * (W - L - Rg); };
-    var i0 = lowerIdx(T, t0), iEnd = n; while (iEnd > i0 + 1 && T[iEnd - 1] > t1) iEnd--;
-    var lo = Infinity, hi = 0, i;
-    for (i = i0; i < iEnd; i++) { if (cv[i] < lo) lo = cv[i]; if (cv[i] > hi) hi = cv[i]; }
-    // 나스닥: 창의 시작(나스닥 자료가 이 뒤에 시작하면 그 첫날)에서 코스피와 같은 값이 되게 배율을 맞춰 겹친다(같은 등락률 = 같은 높이)
-    var nd = Rt.ndq ? Rt.ndq.d.map(issT) : null, nv = Rt.ndq ? Rt.ndq.v : null, na = 0, nb = 0, nk = 1;
-    if (nd) { na = lowerIdx(nd, t0); nb = lowerIdx(nd, t1 + 864e5); if (nb > na) nk = cv[Math.min(n - 1, lowerIdx(T, nd[na]))] / nv[na]; }
-    var hasN = rateShow.ndq && nd && nb > na;
-    if (hasN) for (i = na; i < nb; i++) { var sv0 = nv[i] * nk; if (sv0 < lo) lo = sv0; if (sv0 > hi) hi = sv0; }
-    var lmin = Math.log(lo) - 0.08, lmax = Math.log(hi) + 0.08;
-    var YK = function (v) { return topT + (lmax - Math.log(v)) / (lmax - lmin) * (topB - topT); };
-    var yd = Rt.y10.d.map(function (d) { return issT(d); }), yv = Rt.y10.v;
-    var rmax = 0; yv.forEach(function (v, k) { if (yd[k] >= t0 && yd[k] <= t1 && v > rmax) rmax = v; }); Rt.policy.steps.forEach(function (s) { var st0 = isoT(s.date); if (st0 >= t0 && st0 <= t1 && s.rate > rmax) rmax = s.rate; });
-    var cm = Rt.cpi.m.map(function (m) { return Date.UTC(+m.slice(0, 4), +m.slice(5, 7) - 1, 1); }), rmin = 0;
-    cm.forEach(function (t, k) { if (t < t0 || t > t1) return; if (rateShow.cpi) { if (Rt.cpi.v[k] > rmax) rmax = Rt.cpi.v[k]; if (Rt.cpi.v[k] < rmin) rmin = Rt.cpi.v[k]; } if (rateShow.core && Rt.cpi.core[k] != null) { if (Rt.cpi.core[k] > rmax) rmax = Rt.cpi.core[k]; if (Rt.cpi.core[k] < rmin) rmin = Rt.cpi.core[k]; } });
-    var ymax = Math.max(6, Math.ceil(rmax + 0.3)), ymin = Math.floor(rmin / 2) * 2;
-    var YR = function (v) { return botB - (v - ymin) / (ymax - ymin) * (botB - botT); };
-    var g = '<defs><clipPath id="rclipB"><rect x="' + L + '" y="' + (botT - 2) + '" width="' + (W - L - Rg) + '" height="' + (botB - botT + 4) + '"/></clipPath></defs>';
-    // 인상기/인하기 음영(세로 전체)
-    Rt.cycles.forEach(function (c) {
-      var a = Math.max(t0, isoT(c.first)), b = Math.min(t1, c.ongoing ? t1 : isoT(c.last));
-      if (b <= a) return;
-      g += '<rect x="' + X(a).toFixed(1) + '" y="' + topT + '" width="' + Math.max(1.5, X(b) - X(a)).toFixed(1) + '" height="' + (botB - topT) + '" fill="' + (c.dir > 0 ? '#f59e0b' : '#38bdf8') + '" opacity=".17"/>';
-    });
-    var kt;
-    if (hi / lo > 2.2) kt = [300, 500, 1000, 2000, 3000, 5000, 7000, 10000, 15000, 20000, 30000];
-    else { var lo2 = Math.exp(lmin), hi2 = Math.exp(lmax), kst = [10, 20, 25, 50, 100, 200, 250, 500, 1000, 2000, 5000].filter(function (s) { return (hi2 - lo2) / s <= 6; })[0] || 5000; kt = []; for (var kv = Math.ceil(lo2 / kst) * kst; kv <= hi2; kv += kst) kt.push(kv); }
-    kt.forEach(function (v) {
-      if (Math.log(v) < lmin || Math.log(v) > lmax) return;
-      g += '<line x1="' + L + '" x2="' + (W - Rg) + '" y1="' + YK(v).toFixed(1) + '" y2="' + YK(v).toFixed(1) + '" stroke="var(--border)" stroke-width="1"/><text x="' + (L - 4) + '" y="' + (YK(v) + 3).toFixed(1) + '" text-anchor="end">' + fmt(v) + '</text>';
-    });
-    for (var tv = ymin; tv <= ymax; tv += 2) g += '<line x1="' + L + '" x2="' + (W - Rg) + '" y1="' + YR(tv).toFixed(1) + '" y2="' + YR(tv).toFixed(1) + '" stroke="var(--border)" stroke-width="1"/><text x="' + (L - 4) + '" y="' + (YR(tv) + 3).toFixed(1) + '" text-anchor="end">' + tv + '%</text>';
-    g += timeLabels(t0, t1, X, H - 8);
-    var pts = [], step;
-    if (hasN) {   // 나스닥(코스피 아래에 먼저 그린다)
-      step = Math.max(1, Math.ceil((nb - na) / 1200)); var np = [];
-      for (i = na; i < nb; i += step) np.push(X(nd[i]).toFixed(1) + ',' + YK(nv[i] * nk).toFixed(1));
-      if ((nb - 1 - na) % step) np.push(X(nd[nb - 1]).toFixed(1) + ',' + YK(nv[nb - 1] * nk).toFixed(1));
-      g += '<path d="M' + np.join('L') + '" fill="none" stroke="#0d9488" stroke-width="1.2" stroke-linejoin="round"/>';
-    }
-    step = Math.max(1, Math.ceil((iEnd - i0) / 1200));
-    for (i = i0; i < iEnd; i += step) pts.push(X(T[i]).toFixed(1) + ',' + YK(cv[i]).toFixed(1));
-    if ((iEnd - 1 - i0) % step) pts.push(X(T[iEnd - 1]).toFixed(1) + ',' + YK(cv[iEnd - 1]).toFixed(1));
-    g += '<path d="M' + pts.join('L') + '" fill="none" stroke="var(--sub)" stroke-width="1.4" stroke-linejoin="round"/>';
-    var ya = Math.max(0, lowerIdx(yd, t0) - 1), yb = Math.min(yd.length, lowerIdx(yd, t1) + 2), yp = [];
-    for (i = ya; i < yb; i++) yp.push(X(yd[i]).toFixed(1) + ',' + YR(yv[i]).toFixed(1));
-    var bg = '';
-    if (rateShow.y10 && yp.length > 1) bg += '<path d="M' + yp.join('L') + '" fill="none" stroke="#a855f7" stroke-width="1.2" stroke-linejoin="round"/>';
-    var mline = function (arr, col, dash) { var o = []; for (var k = 0; k < cm.length; k++) if (cm[k] >= t0 - 40 * 864e5 && cm[k] <= t1 + 40 * 864e5 && arr[k] != null) o.push(X(cm[k]).toFixed(1) + ',' + YR(arr[k]).toFixed(1)); return o.length > 1 ? '<path d="M' + o.join('L') + '" fill="none" stroke="' + col + '" stroke-width="1.3"' + (dash ? ' stroke-dasharray="3 2"' : '') + ' stroke-linejoin="round"/>' : ''; };
-    if (rateShow.cpi) bg += mline(Rt.cpi.v, '#e11d48', false);
-    if (rateShow.core) bg += mline(Rt.cpi.core, '#e11d48', true);
-    var st = Rt.policy.steps, cur = st[0].rate; st.forEach(function (s) { if (isoT(s.date) <= t0) cur = s.rate; });
-    var pp = 'M' + X(t0).toFixed(1) + ',' + YR(cur).toFixed(1);
-    st.forEach(function (s) { var t = isoT(s.date); if (t <= t0 || t > t1) return; pp += 'L' + X(t).toFixed(1) + ',' + YR(cur).toFixed(1) + 'L' + X(t).toFixed(1) + ',' + YR(s.rate).toFixed(1); cur = s.rate; });
-    pp += 'L' + X(t1).toFixed(1) + ',' + YR(cur).toFixed(1);
-    bg += '<path d="' + pp + '" fill="none" stroke="var(--text)" stroke-width="1.8"/>';
-    g += '<g clip-path="url(#rclipB)">' + bg + '</g>';
-    g += '<text x="' + (L + 2) + '" y="' + (topT + 9) + '" style="font-size:9px">코스피(로그)' + (hasN ? ' · 나스닥(시작 맞춤)' : '') + '</text><text x="' + (L + 2) + '" y="' + (botT + 9) + '" style="font-size:9px">미국 금리·물가(%)</text>';
-    var seg = '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><div class="seg" id="rseg">' + [[5, '5년'], [10, '10년'], [0, '전체']].map(function (q) { return '<button data-r="' + q[0] + '" class="' + (!rateZoom && rateRange === q[0] ? 'on' : '') + '">' + q[1] + '</button>'; }).join('') + '</div>' +
-      (rateZoom ? '<button class="btn" id="rzr">확대 해제</button><span class="muted" style="font-size:12px">' + issFmt(rateZoom[0]) + ' ~ ' + issFmt(rateZoom[1]) + '</span>' : '') + '</div>';
-    var leg = '<div class="legend" id="rleg"><span class="lg on"><i style="background:var(--sub)"></i>코스피</span>' +
-      '<button class="lg' + (rateShow.ndq ? ' on' : '') + '" data-k="ndq"' + (nd ? '' : ' disabled') + '><i style="background:#0d9488"></i>나스닥</button>' +
-      '<span class="lg on"><i style="background:var(--text)"></i>정책금리(목표 상단)</span>' +
-      '<button class="lg' + (rateShow.y10 ? ' on' : '') + '" data-k="y10"><i style="background:#a855f7"></i>미 10년물</button>' +
-      '<button class="lg' + (rateShow.cpi ? ' on' : '') + '" data-k="cpi"><i style="background:#e11d48"></i>물가(CPI)</button>' +
-      '<button class="lg' + (rateShow.core ? ' on' : '') + '" data-k="core"><i style="background:#e11d48;opacity:.5"></i>근원 CPI</button>' +
-      '<span class="lg"><i style="background:#f59e0b"></i>인상기</span><span class="lg"><i style="background:#38bdf8"></i>인하기</span></div>';
-    // 사이클 표
-    var cyc = Rt.cycles, done = cyc.filter(function (c) { return !c.ongoing; });
-    var rows = cyc.map(function (c) {
-      var af = function (k) { return c.after[k] == null ? '-' : '<span class="' + cls(c.after[k]) + '">' + sgn(c.after[k], 0) + '</span>'; };
-      return '<tr' + (c.ongoing ? ' class="now"' : '') + '><td>' + (c.dir > 0 ? '인상 ' : '인하 ') + ym(c.first) + (c.ongoing ? '~' : '~' + ym(c.last)) + '<span class="s2">' + c.n + '회' + (c.ongoing ? ' · 진행 중' : '') + '</span></td>' +
-        '<td>' + c.rateFrom.toFixed(2) + '→' + c.rateTo.toFixed(2) + '</td><td class="' + cls(c.kospiRet) + '">' + sgn(c.kospiRet, 0) + '</td><td class="neg">' + sgn(c.maxDd, 0) + '</td><td>' + af('6') + '</td><td>' + af('12') + '</td></tr>';
-    }).join('');
-    var by = function (d) { return done.filter(function (c) { return c.dir === d; }); };
-    var cnt = function (a, f) { return a.filter(f).length; };
-    var hk = by(1), ct = by(-1);
-    var s6 = function (a) { var v = a.map(function (c) { return c.after['6']; }).filter(function (x) { return x != null; }); return cnt(v, function (x) { return x > 0; }) + '/' + v.length; };
-    var s12 = function (a) { var v = a.map(function (c) { return c.after['12']; }).filter(function (x) { return x != null; }); return cnt(v, function (x) { return x > 0; }) + '/' + v.length; };
-    var lstDown = function (a) { return a.filter(function (c) { return c.kospiRet < 0; }).map(function (c) { return ym(c.first) + '~' + ym(c.last) + '(' + sgn(c.kospiRet, 0) + ')'; }).join(', ') || '없음'; };
-    var ing = cyc.filter(function (c) { return c.ongoing; })[0];
-    var bk = Rt.buckets, bl = function (k, lab) { var b = bk[k]; return b.n ? lab + ' <b>' + b.n + '구간</b> 평균 ' + sgn(b.mean, 1) + '·상승 ' + Math.round(b.upRate * 100) + '%' : ''; };
-    var ep = Rt.episodes, epDn = cnt(ep, function (e) { return e.kospi < 0; }), nx = ep.filter(function (e) { return e.next3m != null; }), nxUp = cnt(nx, function (e) { return e.next3m > 0; });
-    var worst = ep.slice().sort(function (a, b) { return a.kospi - b.kospi; })[0], rk = ep.slice().sort(function (a, b) { return a.kospi - b.kospi; }).indexOf(ep[ep.length - 1]) + 1;
-    var rr = Rt.corr['3'], rr6 = Rt.corr['6'];
-    var sum = '<div class="note mnote"><b>사실만 요약</b><br>' +
-      '· 방향만으로는 갈리지 않았습니다. 인상기 ' + hk.length + '번 중 코스피가 오른 구간 <b>' + cnt(hk, function (c) { return c.kospiRet > 0; }) + '/' + hk.length + '</b>, 인하기 ' + ct.length + '번 중 <b>' + cnt(ct, function (c) { return c.kospiRet > 0; }) + '/' + ct.length + '</b>. 코스피가 내린 구간: 인상기 ' + lstDown(hk) + ' · 인하기 ' + lstDown(ct) + '<br>' +
-      '· 첫 결정 후 6개월 상승: 인상 시작 ' + s6(hk) + ', 인하 시작 ' + s6(ct) + ' / 12개월: 인상 ' + s12(hk) + ', 인하 ' + s12(ct) + '<br>' +
-      '· 미 10년물 3개월 변화(±0.3%p 기준, 겹치지 않는 구간)별 코스피 3개월: ' + [bl('up', '상승'), bl('flat', '보합'), bl('down', '하락')].filter(Boolean).join(' · ') + '<br>' +
-      '· 코스피와 10년물 변화의 상관계수: 3개월 <b>' + (rr.r > 0 ? '+' : '') + rr.r + '</b>, 6개월 <b>' + (rr6.r > 0 ? '+' : '') + rr6.r + '</b> (2000년 이후 월말 기준 ' + rr.n + '개월). 약한 양(+)의 관계라 "금리가 오르면 코스피가 내린다"는 평균적 규칙은 보이지 않습니다.<br>' +
-      '· 10년물이 3개월에 +0.7%p 이상 급등한 <b>' + ep.length + '번</b> 중 같은 기간 코스피가 내린 것 <b>' + epDn + '번</b>, 이후 3개월 상승 <b>' + nxUp + '/' + nx.length + '</b>.' +
-      (ep.length ? ' 가장 최근(' + ym6(ep[ep.length - 1].from) + '→' + ym6(ep[ep.length - 1].to) + ', ' + ep[ep.length - 1].y10From.toFixed(2) + '→' + ep[ep.length - 1].y10To.toFixed(2) + '%)은 코스피 ' + sgn(ep[ep.length - 1].kospi, 1) + '로 낙폭이 ' + ep.length + '번 중 ' + (rk === 1 ? '가장 컸습니다.' : rk + '번째로 컸습니다.') : '') +
-      (ing ? '<br>· <b>지금</b>: ' + ym(ing.first) + ' 인상(' + ing.rateFrom.toFixed(2) + '→' + ing.rateTo.toFixed(2) + '%) 이후 코스피 ' + sgn(ing.kospiRet, 1) + '(그 사이 최대 낙폭 ' + sgn(ing.maxDd, 1) + '), 10년물은 ' + sgn(ing.y10Chg * 100, 0).replace('%', 'bp') + ' 변화.' : '') + '</div>';
-    var pm = function (m) { return m ? ym6(m.replace('-', '')) : '-'; };
-    var cpiRows = cyc.map(function (c) {
-      return '<tr' + (c.ongoing ? ' class="now"' : '') + '><td>' + (c.dir > 0 ? '인상 ' : '인하 ') + ym(c.first) + (c.ongoing ? '~' : '~' + ym(c.last)) + '</td>' +
-        '<td>' + (c.cpiStart == null ? '-' : c.cpiStart.toFixed(1) + '%') + '<span class="s2">근원 ' + (c.coreStart == null ? '-' : c.coreStart.toFixed(1) + '%') + '</span></td>' +
-        '<td class="' + (c.realStart == null ? '' : c.realStart < 0 ? 'neg' : '') + '">' + (c.realStart == null ? '-' : (c.realStart > 0 ? '+' : '') + c.realStart.toFixed(1)) + '</td>' +
-        '<td>' + (c.cpiPeak ? c.cpiPeak.v.toFixed(1) + '%<span class="s2">' + pm(c.cpiPeak.month) + '</span>' : '-') + '</td>' +
-        '<td>' + (c.cpiEnd == null ? '-' : c.cpiEnd.toFixed(1) + '%') + '<span class="s2">' + (c.ongoing ? '최근 ' : '') + pm(c.cpiEndMonth) + '</span></td></tr>';
-    }).join('');
-    var cpiTab = '<div class="sub" style="margin-top:12px"><b>물가와 함께 본 사이클</b> · 실질금리 = 정책금리 − 물가</div>' +
-      '<table class="cyc"><thead><tr><th>금리 사이클</th><th>시작 때 물가</th><th>시작 때<br>실질금리</th><th>사이클 중<br>물가 최고</th><th>끝날 때<br>물가</th></tr></thead><tbody>' + cpiRows + '</tbody></table>';
-    var hkd = done.filter(function (c) { return c.dir > 0 && c.cpiStart != null; });
-    var lowReal = hkd.slice().sort(function (a, b) { return a.realStart - b.realStart; })[0], bigSum = hkd.slice().sort(function (a, b) { return b.sum - a.sum; })[0];
-    var mdiff = function (a, b) { return (+b.slice(0, 4) - +a.slice(0, 4)) * 12 + (+b.slice(5, 7) - +a.slice(5, 7)); };
-    var lagTxt = hkd.filter(function (c) { return c.cpiPeak; }).map(function (c) { return ym(c.first) + ' ' + mdiff(c.cpiPeak.month, c.last.slice(0, 7)) + '개월'; }).join(', ');
-    var endCpi = hkd.map(function (c) { return c.cpiEnd; }).filter(function (v) { return v != null; });
-    sum = sum.replace(/<\/div>$/, '') +
-      '<br>· <b>물가</b>: 인상 시작 때 실질금리(정책금리 − 물가)는 ' + hkd.map(function (c) { return ym(c.first) + ' ' + (c.realStart > 0 ? '+' : '') + c.realStart.toFixed(1); }).join(' · ') + '%p. ' +
-      (lowReal && bigSum && lowReal === bigSum ? '실질금리가 가장 낮았던(가장 깊은 마이너스) 사이클이 인상 폭도 가장 컸습니다(' + ym(lowReal.first) + ', ' + lowReal.realStart.toFixed(1) + '%p → +' + bigSum.sum.toFixed(2) + '%p).' : '') +
-      '<br>· 인상이 멈췄을 때 물가는 ' + (endCpi.length ? Math.min.apply(null, endCpi).toFixed(1) + ' ~ ' + Math.max.apply(null, endCpi).toFixed(1) + '%' : '-') + ', 물가 정점에서 마지막 인상까지: ' + lagTxt + '.' +
-      '<br>· <b>지금</b> 물가(CPI) <b>' + Rt.cpi.now.toFixed(1) + '%</b>(' + Rt.cpi.nowMonth.slice(5) + '월, 근원 ' + (Rt.cpi.coreNow == null ? '-' : Rt.cpi.coreNow.toFixed(1)) + '%), 정책금리 ' + Rt.policy.now.toFixed(2) + '% → 실질금리 <b>' + ((Rt.policy.now - Rt.cpi.now) > 0 ? '+' : '') + (Rt.policy.now - Rt.cpi.now).toFixed(1) + '%p</b>.</div>';
-    var epRows = ep.map(function (e) { return '<tr><td>' + ym6(e.from) + '→' + ym6(e.to) + '</td><td>' + e.y10From.toFixed(2) + '→' + e.y10To.toFixed(2) + '</td><td class="' + cls(e.kospi) + '">' + sgn(e.kospi, 1) + '</td><td class="' + cls(e.next3m) + '">' + sgn(e.next3m, 1) + '</td></tr>'; }).join('');
-    var status = '정책금리(목표 상단) <b>' + Rt.policy.now.toFixed(2) + '%</b>(' + Rt.policy.nowDate.slice(5) + ' 기준), 미 10년물 <b>' + Rt.y10.now.toFixed(2) + '%</b>(' + Rt.y10.nowDate.slice(5) + ' 기준), 물가(CPI) <b>' + Rt.cpi.now.toFixed(1) + '%</b>(' + Rt.cpi.nowMonth.slice(5) + '월, 근원 ' + (Rt.cpi.coreNow == null ? '-' : Rt.cpi.coreNow.toFixed(1)) + '%)' + (Rt.ndq ? ', 나스닥 <b>' + fmt(Rt.ndq.now, 0) + '</b>(' + Rt.ndq.nowDate.slice(5) + ' 미국 종가).' : '.');
-    $('rate').innerHTML = '<div class="card"><h2>미국 금리와 코스피<small>' + esc(Rt.asOf.slice(5)) + ' 기준</small></h2>' +
-      '<div class="note" style="margin-top:0">' + status + '</div>' + '<div style="margin-top:10px">' + seg + '</div>' +
-      '<svg class="ch" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="코스피·나스닥과 미국 정책금리·10년물·물가">' + g + '</svg>' + leg +
-      '<table class="cyc"><thead><tr><th>금리 사이클</th><th>정책금리(%)</th><th>코스피<br>구간 수익</th><th>구간 중<br>최대낙폭</th><th>첫 결정<br>후 6개월</th><th>후 12개월</th></tr></thead><tbody>' + rows + '</tbody></table>' + cpiTab + sum +
-      '<details><summary>10년물 급등 ' + ep.length + '번 보기</summary><table class="cyc"><thead><tr><th>기간(월말)</th><th>10년물(%)</th><th>코스피<br>같은 기간</th><th>이후<br>3개월</th></tr></thead><tbody>' + epRows + '</tbody></table></details>' +
-      '</div>';
-    Array.prototype.forEach.call(document.querySelectorAll('#rleg button'), function (b) { b.addEventListener('click', function () { var k = b.getAttribute('data-k'); rateShow[k] = !rateShow[k]; renderRate(); }); });
-    Array.prototype.forEach.call(document.querySelectorAll('#rseg button'), function (b) { b.addEventListener('click', function () { rateRange = +b.getAttribute('data-r'); rateZoom = null; renderRate(); }); });
-    // 드래그로 기간 확대(서버 호출 없이 이미 받은 데이터로 다시 그림)
-    var sv = document.querySelector('#rate svg.ch'), dr = null;
-    sv.style.touchAction = 'pan-y'; sv.style.cursor = 'crosshair';
-    var vx = function (ev) { var rc = sv.getBoundingClientRect(); return (ev.clientX - rc.left) / rc.width * W; };
-    sv.addEventListener('pointerdown', function (ev) { if (ev.button > 0) return; dr = { x0: vx(ev), x1: vx(ev), on: false, id: ev.pointerId }; });
-    sv.addEventListener('pointermove', function (ev) {
-      if (!dr) return;
-      dr.x1 = vx(ev);
-      if (!dr.on && Math.abs(dr.x1 - dr.x0) > 4) { dr.on = true; try { sv.setPointerCapture(dr.id); } catch (e) { } }
-      if (!dr.on) return;
-      var rc = sv.querySelector('#rsel');
-      if (!rc) {
-        rc = document.createElementNS('http://www.w3.org/2000/svg', 'rect'); rc.setAttribute('id', 'rsel'); rc.setAttribute('y', topT); rc.setAttribute('height', botB - topT);
-        rc.setAttribute('fill', 'var(--accent)'); rc.setAttribute('opacity', '.22'); rc.style.pointerEvents = 'none'; sv.appendChild(rc);
-      }
-      var a = Math.max(L, Math.min(dr.x0, dr.x1)), b = Math.min(W - Rg, Math.max(dr.x0, dr.x1));
-      rc.setAttribute('x', a); rc.setAttribute('width', Math.max(0, b - a));
-    });
-    sv.addEventListener('pointerup', function () {
-      if (!dr) return;
-      var d = dr; dr = null;
-      if (!d.on) return;
-      var a = Math.max(L, Math.min(d.x0, d.x1)), b = Math.min(W - Rg, Math.max(d.x0, d.x1));
-      var ta = t0 + (a - L) / (W - L - Rg) * (t1 - t0), tb = t0 + (b - L) / (W - L - Rg) * (t1 - t0);
-      if (tb - ta >= 30 * 864e5) rateZoom = [ta, tb];   // 30일보다 좁게 고르면 무시(10년물이 주간 값이라)
-      renderRate();
-    });
-    sv.addEventListener('pointercancel', function () { dr = null; });
-    sv.addEventListener('dblclick', function () { if (rateZoom) { rateZoom = null; renderRate(); } });
-    if ($('rzr')) $('rzr').addEventListener('click', function () { rateZoom = null; renderRate(); });
-  }
-  function loadRate() {
-    apiGet('/api/record/rates').then(function (j) { RATE = j; renderRate(); }).catch(function (e) {
-      RATE = null; $('rate').innerHTML = '<div class="card"><h2>미국 금리와 코스피</h2><div class="note warn">불러오지 못했습니다: ' + esc(e.message) + '</div></div>';
     });
   }
 
@@ -828,11 +648,10 @@
     });
   }
 
-  $('refresh').addEventListener('click', function () { loadIss(); loadReg(); loadMid(); loadRate(); });
+  $('refresh').addEventListener('click', function () { loadIss(); loadReg(); loadMid(); });
   loadIss();
   loadReg();
   loadMid();
-  loadRate();
 })();
 </script>
 </body>
