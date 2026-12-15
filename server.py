@@ -2774,6 +2774,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             self.handle_ops_dart_check()
         elif self.path.startswith("/api/ops/fred-check"):
             self.handle_ops_fred_check()
+        elif self.path.startswith("/api/ops/us-cal"):
+            self.handle_ops_us_cal()
         elif self.path.startswith("/api/market/mdd"):
             try:
                 self.send_json(200, mdd_data())
@@ -3599,6 +3601,21 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             self.send_json(200, {"code": code, "date": date, "mkt": mkt, "bars": _fetch_day_minutes(code, date, mkt)})
         except Exception as e:
             self.send_json(502, {"error": str(e)})
+
+    def handle_ops_us_cal(self):
+        # 점검용(키 보호): 구글 캘린더 ICS를 캐시 없이 다시 받아 읽힌 일정 수·실패 사유를 본다. 주소는 내보내지 않는다.
+        if not TELEGRAM_SUMMARY_KEY or self.query_param("key") != TELEGRAM_SUMMARY_KEY:
+            self.send_json(403, {"error": "forbidden"})
+            return
+        with _us_cal_lock:
+            _us_cal_cache["t"] = 0.0
+        text, err = _fetch_us_calendar()
+        now = _kst_now().replace(tzinfo=None)
+        evs = build_ics_events(text, now) if text else []
+        self.send_json(200, {"envSet": bool(os.environ.get("US_CAL_ICS_URL")), "error": err,
+                             "vevents": text.count("BEGIN:VEVENT") if text else 0, "in45d": len(evs),
+                             "events": [{"kst": e["kst"].strftime("%Y-%m-%dT%H:%M"), "title": e["title"],
+                                         "allday": e["allday"]} for e in evs[:60]]})
 
     def handle_ops_fred_check(self):
         # 점검용: Render에서 FRED 시리즈를 캐시 없이 하나씩 받아 시간·상태를 본다(키 보호). ids=쉼표 구분, start=YYYY-MM-DD
