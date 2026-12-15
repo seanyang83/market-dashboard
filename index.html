@@ -355,7 +355,7 @@
     </div>
   </header>
 
-  <div class="us-events" id="usEvents" title="미국 동부시간 발표를 한국 시간으로 바꿔 표시 (us_events.json)">
+  <div class="us-events" id="usEvents" title="미국 동부시간 발표를 한국 시간으로 바꿔 표시 (us_events.json + 구글 캘린더)">
     <div class="ue-head" id="usEventsHead">📅 미국 일정</div>
     <div class="ue-night" id="usEventsNight"></div>
     <div class="ue-week" id="usEventsWeek"></div>
@@ -2454,13 +2454,14 @@ async function loadUsEvents() {
     const ueRow = (e, done) => {
       const n = ueDN(e.t);
       const badge = done ? `<span class="ue-d done">발표됨</span>` : `<span class="ue-d${n === 0 ? " d0" : ""}">${n === 0 ? "D-day" : "D-" + n}</span>`;
-      return `<div class="ue-item${e.imp >= 2 ? " ue-big" : ""}${done ? " ue-done" : ""}" title="${ueEsc(e.et)}">${badge}<span class="ue-when">${ueFmt(e.t)}</span><span class="ue-title">${ueEsc(e.title)}</span></div>`;
+      return `<div class="ue-item${e.imp >= 2 ? " ue-big" : ""}${done ? " ue-done" : ""}" title="${ueEsc(e.et)}">${badge}<span class="ue-when">${e.allday ? ueFmt(e.t).split(" ")[0] + " 종일" : ueFmt(e.t)}</span><span class="ue-title">${ueEsc(e.title)}</span></div>`;
     };
     document.getElementById("usEventsHead").textContent = night.length ? `🔴 미국 일정 · ${label} 발표 있음` : "📅 미국 일정 (30일, 한국 시간)";
     document.getElementById("usEventsNight").innerHTML = night.map(e => ueRow(e, e.t <= now)).join("");
     document.getElementById("usEventsWeek").innerHTML = week.length
       ? week.map(e => ueRow(e, false)).join("")
       : (night.length ? "" : `<div class="ue-none">30일 안에 큰 발표 없음</div>`);
+    if (data.calError) document.getElementById("usEventsWeek").innerHTML += `<div class="ue-none">구글 캘린더 일정 못 읽음 (${ueEsc(data.calError)})</div>`;
     box.classList.add("show");
     box.classList.toggle("tonight", night.some(e => e.t > now));
   } catch (err) {

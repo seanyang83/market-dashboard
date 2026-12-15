@@ -3388,7 +3388,12 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         except (OSError, ValueError):
             self.send_json(503, {"error": "us_events.json 을 읽지 못했습니다"})
             return
-        self.send_json(200, build_us_events(events, _kst_now().replace(tzinfo=None)))
+        now = _kst_now().replace(tzinfo=None)
+        cal, cal_err = _fetch_us_calendar()
+        out = build_us_events(events, now, extra=build_ics_events(cal, now) if cal else None)
+        if cal_err:
+            out["calError"] = cal_err
+        self.send_json(200, out)
 
     def handle_record_issues(self):
         """기록판(/record)의 코스피 이슈 기록(화살표). record_issues.json 의 이슈에 그날 등락·이후 5/20/60거래일 등락을 붙이고 지수 일봉을 같이 준다."""
@@ -3866,7 +3871,174 @@ def _us_eastern_to_kst(d, hm):
     return local + timedelta(hours=off + 9)
 
 
-def build_us_events(events, now_kst):
+US_CAL_ICS_URL = os.environ.get("US_CAL_ICS_URL") or \
+    "https://calendar.google.com/calendar/ical/ssgoghgd8j3dtacaru1h2eic18%40group.calendar.google.com/public/basic.ics"
+_us_cal_cache = {"t": 0.0, "text": None, "err": None}
+_us_cal_lock = threading.Lock()
+
+
+def _fetch_us_calendar():
+    """사용자 구글 캘린더(미국 일정) ICS. 30분 캐시, 실패하면 5분 뒤 재시도하고 그동안은 마지막 성공본을 쓴다."""
+    with _us_cal_lock:
+        c = _us_cal_cache
+        age = time.time() - c["t"]
+        if age < (1800 if c["err"] is None else 300):
+            return c["text"], c["err"]
+        try:
+            req = urllib.request.Request(US_CAL_ICS_URL, headers={"User-Agent": "Mozilla/5.0"})
+            with urllib.request.urlopen(req, timeout=15) as r:
+                body = r.read().decode("utf-8", "replace")
+            if "BEGIN:VCALENDAR" not in body:
+                raise ValueError("캘린더 형식이 아님(공개 설정 확인)")
+            c.update(t=time.time(), text=body, err=None)
+        except Exception as e:  # noqa: BLE001 - 캘린더 실패가 띠 전체를 막으면 안 된다
+            msg = "HTTP %s" % e.code if isinstance(e, urllib.error.HTTPError) else str(e)[:120]
+            c.update(t=time.time(), err="캘린더 조회 실패: " + msg)
+        return c["text"], c["err"]
+
+
+_ICS_DAYS = ["MO", "TU", "WE", "TH", "FR", "SA", "SU"]
+
+
+def _ics_unescape(v):
+    return v.replace("\\n", " ").replace("\\N", " ").replace("\\,", ",").replace("\\;", ";").replace("\\\\", "\\").strip()
+
+
+def _ics_dt(params, value):
+    """DTSTART 값 -> (KST naive datetime, 종일 여부). 모르는 시간대면 None."""
+    value = value.strip()
+    if params.get("VALUE") == "DATE" or (len(value) == 8 and value.isdigit()):
+        return datetime.strptime(value[:8], "%Y%m%d"), True
+    if value.endswith("Z"):
+        return datetime.strptime(value[:15], "%Y%m%dT%H%M%S") + timedelta(hours=9), False
+    local = datetime.strptime(value[:15], "%Y%m%dT%H%M%S")
+    tz = params.get("TZID", "")
+    if tz in ("Asia/Seoul", ""):
+        return local, False
+    if tz == "America/New_York":
+        return _us_eastern_to_kst(local.strftime("%Y-%m-%d"), local.strftime("%H:%M")), False
+    try:
+        from zoneinfo import ZoneInfo
+        aware = local.replace(tzinfo=ZoneInfo(tz))
+        return aware.astimezone(timezone(timedelta(hours=9))).replace(tzinfo=None), False
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def _ics_expand(start, rrule, lo, hi):
+    """간단한 RRULE(DAILY/WEEKLY/MONTHLY/YEARLY, INTERVAL, COUNT, UNTIL, 주간 BYDAY)를 lo~hi 안에서 펼친다."""
+    if not rrule:
+        return [start]
+    r = dict(kv.split("=", 1) for kv in rrule.split(";") if "=" in kv)
+    freq, step = r.get("FREQ"), int(r.get("INTERVAL") or 1)
+    count = int(r["COUNT"]) if r.get("COUNT") else None
+    until = None
+    if r.get("UNTIL"):
+        u = r["UNTIL"]
+        until = datetime.strptime(u[:8], "%Y%m%d") + timedelta(days=1)
+    byday = [_ICS_DAYS.index(d[-2:]) for d in r.get("BYDAY", "").split(",") if d[-2:] in _ICS_DAYS]
+    out, n, i = [], 0, 0
+    while i < 2000:
+        if freq == "DAILY":
+            cands = [start + timedelta(days=i * step)]
+        elif freq == "WEEKLY":
+            wk = start - timedelta(days=start.weekday()) + timedelta(weeks=i * step)
+            days = sorted(byday) if byday else [start.weekday()]
+            cands = [wk + timedelta(days=d) for d in days]
+        elif freq == "MONTHLY":
+            m = start.month - 1 + i * step
+            try:
+                cands = [start.replace(year=start.year + m // 12, month=m % 12 + 1)]
+            except ValueError:
+                cands = []
+        elif freq == "YEARLY":
+            try:
+                cands = [start.replace(year=start.year + i * step)]
+            except ValueError:
+                cands = []
+        else:
+            return [start]
+        i += 1
+        for c in cands:
+            if c < start:
+                continue
+            if (until and c >= until) or (count is not None and n >= count) or c > hi:
+                return out
+            n += 1
+            if c >= lo:
+                out.append(c)
+    return out
+
+
+def build_ics_events(text, now_kst):
+    """ICS 텍스트 -> build_us_events 의 extra 형식(KST). 반복 일정은 펼치고, 취소·EXDATE·개별 수정(RECURRENCE-ID)을 반영한다."""
+    lo = now_kst.replace(hour=0, minute=0, second=0, microsecond=0) - timedelta(days=1)
+    hi = now_kst + timedelta(days=45)
+    lines = []
+    for raw in text.replace("\r\n", "\n").split("\n"):
+        if raw[:1] in (" ", "\t") and lines:
+            lines[-1] += raw[1:]
+        else:
+            lines.append(raw)
+    evs, cur = [], None
+    for ln in lines:
+        if ln == "BEGIN:VEVENT":
+            cur = {"exdates": set()}
+        elif ln == "END:VEVENT" and cur is not None:
+            evs.append(cur)
+            cur = None
+        elif cur is not None and ":" in ln:
+            head, val = ln.split(":", 1)
+            name, *ps = head.split(";")
+            params = dict(p.split("=", 1) for p in ps if "=" in p)
+            if name == "SUMMARY":
+                cur["title"] = _ics_unescape(val)
+            elif name in ("DTSTART", "RECURRENCE-ID"):
+                cur[name] = _ics_dt(params, val)
+            elif name == "RRULE":
+                cur["rrule"] = val
+            elif name == "UID":
+                cur["uid"] = val
+            elif name == "STATUS":
+                cur["status"] = val.strip()
+            elif name == "EXDATE":
+                for v in val.split(","):
+                    d = _ics_dt(params, v)
+                    if d:
+                        cur["exdates"].add(d[0])
+    moved = {}  # (uid, 원래 시각) -> 개별 수정본이 있으면 원래 반복분은 뺀다
+    for e in evs:
+        if e.get("RECURRENCE-ID"):
+            moved[(e.get("uid"), e["RECURRENCE-ID"][0])] = True
+    out = []
+    for e in evs:
+        st = e.get("DTSTART")
+        if not st or e.get("status") == "CANCELLED" or not e.get("title"):
+            continue
+        start, allday = st
+        for k in _ics_expand(start, None if e.get("RECURRENCE-ID") else e.get("rrule"), lo, hi):
+            if k in e["exdates"] or (not e.get("RECURRENCE-ID") and (e.get("uid"), k) in moved):
+                continue
+            # 종일 일정은 그날 미국 장 시작(한국 22:30 무렵)에 둔다
+            kk = k.replace(hour=22, minute=30) if allday else k
+            if lo <= kk <= hi:
+                out.append({"kst": kk, "title": e["title"], "allday": allday})
+    return out
+
+
+_US_TYPE_WORDS = [("FOMC", ("FOMC", "연준 금리", "금리 결정")), ("CPI", ("CPI", "소비자물가")),
+                  ("PCE", ("PCE",)), ("고용", ("고용", "NFP", "비농업", "실업률"))]
+
+
+def _us_type_of(title):
+    t = title.upper()
+    for typ, words in _US_TYPE_WORDS:
+        if any(w.upper() in t for w in words):
+            return typ
+    return ""
+
+
+def build_us_events(events, now_kst, extra=None):
     """us_events.json -> 어제 0시(KST) 이후 ~ 45일 안의 일정, 한국 시간 순. 화면이 '오늘 밤'(장 마감 뒤 ~ 다음 날 09시) 여부를 판단한다."""
     lo = now_kst.replace(hour=0, minute=0, second=0, microsecond=0) - timedelta(days=1)
     hi = now_kst + timedelta(days=45)
@@ -3879,7 +4051,18 @@ def build_us_events(events, now_kst):
         if lo <= k <= hi:
             out.append({"kst": k.strftime("%Y-%m-%dT%H:%M"), "type": e.get("type") or "",
                         "title": e.get("title") or "", "imp": int(e.get("imp") or 1),
-                        "et": "%s %s ET" % (e["date"], e.get("time") or "08:30")})
+                        "et": "%s %s ET" % (e["date"], e.get("time") or "08:30"), "src": "json"})
+    # 캘린더 일정을 합친다. us_events.json 과 같은 날 같은 종류(FOMC·CPI·PCE·고용)면 중복으로 보고 뺀다.
+    seen = {(x["kst"][:10], x["type"]) for x in out}
+    for e in extra or []:
+        typ = _us_type_of(e["title"])
+        key = e["kst"].strftime("%Y-%m-%d")
+        if typ and (key, typ) in seen:
+            continue
+        seen.add((key, typ or e["title"]))
+        out.append({"kst": e["kst"].strftime("%Y-%m-%dT%H:%M"), "type": typ, "title": e["title"],
+                    "imp": 2 if typ in ("FOMC", "CPI") else 1, "allday": e["allday"],
+                    "et": "구글 캘린더" + (" (종일)" if e["allday"] else ""), "src": "cal"})
     out.sort(key=lambda x: x["kst"])
     return {"now": now_kst.strftime("%Y-%m-%dT%H:%M"), "events": out}
 
