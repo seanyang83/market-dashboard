@@ -1425,6 +1425,50 @@ CRISIS_RETRACE = 0.5          # 확산분의 50% 이상 되돌리면 "꺾임" (2
 CRISIS_ZIGZAG = 0.15          # 저점/반등 구분: 15% 반등·15% 재하락
 
 
+US2Y_URL = "https://api.stock.naver.com/marketindex/bond/US2YT=RR"
+_us2y_cache = {}   # "quote" | "daily" -> (ts, data)
+
+
+def _us2y_get(suffix=""):
+    req = urllib.request.Request(US2Y_URL + suffix, headers=NAVER_HEADERS)
+    with urllib.request.urlopen(req, timeout=8) as resp:
+        return json.loads(resp.read())
+
+
+def us2y_quote():
+    """미국채 2년물 현재 값. 야후의 2년물 선물(2YY=F)은 거래가 거의 없어 실제 금리와 어긋나므로 네이버를 쓴다. 20초 캐시."""
+    hit = _us2y_cache.get("quote")
+    if hit and time.time() - hit[0] < 20:
+        return hit[1]
+    d = _us2y_get()
+    price, chg = float(d["closePrice"]), float(d["fluctuations"])
+    out = {"price": price, "prevClose": round(price - chg, 4), "time": int(datetime.fromisoformat(d["localTradedAt"]).timestamp())}
+    _us2y_cache["quote"] = (time.time(), out)
+    return out
+
+
+def us2y_daily():
+    """미국채 2년물 일봉(오래된 순) [{t,o,h,l,c}]. 네이버는 한 번에 60개까지라 6쪽(약 1년 5개월)을 받는다. 10분 캐시."""
+    hit = _us2y_cache.get("daily")
+    if hit and time.time() - hit[0] < 600:
+        return hit[1]
+    with ThreadPoolExecutor(max_workers=6) as ex:
+        pages = list(ex.map(lambda p: _us2y_get(f"/prices?page={p}&pageSize=60"), range(1, 7)))
+    rows = {}
+    for r in (r for page in pages for r in page):
+        day = r["localTradedAt"][:10]   # 미국 날짜. 시각은 14:30 UTC로 두어 한국 시간으로도 같은 날짜가 되게 한다
+        try:
+            rows[day] = {"t": int(datetime.fromisoformat(day + "T14:30:00+00:00").timestamp()), "o": float(r["openPrice"]),
+                         "h": float(r["highPrice"]), "l": float(r["lowPrice"]), "c": float(r["closePrice"])}
+        except (TypeError, ValueError):
+            continue
+    out = [rows[k] for k in sorted(rows)]
+    if not out:
+        raise ValueError("2년물 일봉이 비어 있습니다")
+    _us2y_cache["daily"] = (time.time(), out)
+    return out
+
+
 def _fetch_fred_series(series, start="2025-01-01"):
     """FRED CSV -> [(YYYY-MM-DD, value)] (결측 '.' 제외). 6시간 캐시, 실패하면 오래된 캐시라도 돌려준다."""
     now = time.time()
@@ -2686,6 +2730,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             return
         if self.path.startswith("/api/quote"):
             self.handle_quote()
+        elif urllib.parse.urlparse(self.path).path == "/api/us2y":
+            self.handle_us2y()
         elif self.path.startswith("/api/kospi/quote"):
             self.handle_kospi_quote()
         elif self.path.startswith("/api/kospi/history"):
@@ -2877,6 +2923,14 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                 last_err = str(e)
 
         self.send_json(502, {"error": last_err or "upstream unavailable"})
+
+    def handle_us2y(self):
+        """미국채 2년물(네이버, 실시간). 기본은 현재 값, ?daily=1 이면 일봉. 표시만 하고 신호등 점수에는 넣지 않는다."""
+        params = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+        try:
+            self.send_json(200, {"rows": us2y_daily()} if params.get("daily") else us2y_quote())
+        except Exception as e:
+            self.send_json(502, {"error": str(e)[:200]})
 
     def handle_kospi_quote(self):
         req = urllib.request.Request(NAVER_QUOTE_URL, headers=NAVER_HEADERS)

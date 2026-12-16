@@ -270,6 +270,10 @@
   .macro-card.sel { border-color: var(--accent); }
   .macro-more { color: var(--sub); font-weight: 400; }
   .macro-detail { grid-column: 1 / -1; }
+  .us2y-row { display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 6px; margin-top: 8px; padding-top: 7px; border-top: 1px solid var(--border); font-size: 13px; font-variant-numeric: tabular-nums; }
+  .us2y-row .us2y-name { color: var(--sub); }
+  .us2y-row .change-row { font-size: 11.5px; gap: 4px; }
+  .macro-bond[hidden] { display: none; }
   .watch-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; font-size: 13px; color: var(--sub); }
   .watch-chip { display: inline-flex; align-items: center; gap: 4px; padding: 4px 6px 4px 10px; border: 1px solid var(--border); border-radius: 999px; color: var(--text); }
   .watch-chip button { all: unset; cursor: pointer; color: var(--sub); font-size: 11px; padding: 0 4px; }
@@ -391,6 +395,7 @@
       </div>
       <div class="price loading" id="tnxPrice">—</div>
       <div class="change-row flat" id="tnxChange"><span>불러오는 중</span></div>
+      <div class="us2y-row"><span class="us2y-name">2년</span><b id="us2yPrice">—</b><span class="change-row flat" id="us2yChange"></span></div>
       <canvas id="tnxChart"></canvas>
       <div class="meta-row">
         <span id="tnxUpdated">-</span>
@@ -446,6 +451,9 @@
 
     <div class="card macro-detail" id="macroDetail" hidden>
       <div class="card-head"><div class="label" id="macroDetailTitle">-</div><button class="collapse-btn" id="macroDetailClose" aria-label="일봉 닫기">✕</button></div>
+      <div class="mv-tabs macro-periods macro-bond" id="macroBondTabs" role="tablist" hidden>
+        <button class="mv-tab" data-bond="tnx">10년</button><button class="mv-tab" data-bond="us2y">2년</button>
+      </div>
       <div class="mv-tabs macro-periods" role="tablist">
         <button class="mv-tab" data-n="21">1개월</button><button class="mv-tab" data-n="63">3개월</button><button class="mv-tab" data-n="126">6개월</button><button class="mv-tab" data-n="252">1년</button>
       </div>
@@ -1791,11 +1799,17 @@ async function updateMdd() {
 const macroDaily = {};
 let macroSel = null;
 let macroN = 126;
+let macroBond = "tnx";   // 국채 카드 일봉에서 고른 만기(tnx=10년, us2y=2년)
 try { const n = +localStorage.getItem("macroDailyN"); if ([21, 63, 126, 252].includes(n)) macroN = n; } catch (e) { /* ignore */ }
 
 async function loadMacroDaily(key) {
   const c = macroDaily[key];
   if (c && Date.now() - c.t < 10 * 60 * 1000) return c.rows;
+  if (key === "us2y") {
+    const { rows } = await fetchJson("/api/us2y?daily=1");
+    macroDaily[key] = { t: Date.now(), rows };
+    return rows;
+  }
   const r = await fetchSeries(SERIES[key].symbol, { range: "2y", interval: "1d" });
   const q = r.indicators?.quote?.[0] || {};
   const rows = (r.timestamp || []).map((t, i) => ({ t, o: q.open?.[i], h: q.high?.[i], l: q.low?.[i], c: q.close?.[i] }))
@@ -1853,19 +1867,22 @@ async function renderMacroDetail() {
   document.querySelectorAll(".macro-card").forEach((c) => c.classList.toggle("sel", c.dataset.key === macroSel));
   panel.hidden = !macroSel;
   if (!macroSel) return;
-  const key = macroSel;
-  const card = document.querySelector(`.macro-card[data-key="${key}"]`);
-  document.getElementById("macroDetailTitle").textContent = card.querySelector(".label").firstChild.textContent.trim() + " 일봉";
-  panel.querySelectorAll(".macro-periods .mv-tab").forEach((b) => b.classList.toggle("active", +b.dataset.n === macroN));
+  const isBond = macroSel === "tnx";
+  const key = isBond ? macroBond : macroSel;
+  const card = document.querySelector(`.macro-card[data-key="${macroSel}"]`);
+  document.getElementById("macroDetailTitle").textContent = (key === "us2y" ? "미국채 2년" : card.querySelector(".label").firstChild.textContent.trim()) + " 일봉";
+  document.getElementById("macroBondTabs").hidden = !isBond;
+  panel.querySelectorAll("[data-bond]").forEach((b) => b.classList.toggle("active", b.dataset.bond === macroBond));
+  panel.querySelectorAll(".macro-periods .mv-tab[data-n]").forEach((b) => b.classList.toggle("active", +b.dataset.n === macroN));
   document.getElementById("macroDetailLegend").innerHTML =
     [["5일", "--ma5"], ["20일", "--ma20"], ["60일", "--ma60"]].map(([t, v]) => `<span><i class="dot" style="background:${cssVar(v)}"></i>${t}</span>`).join("");
   const errEl = document.getElementById("macroDetailError");
   errEl.textContent = "";
   try {
     const rows = await loadMacroDaily(key);
-    if (macroSel !== key) return;
+    if (!macroSel || (macroSel === "tnx" ? macroBond : macroSel) !== key) return;
     const last = rows[rows.length - 1]?.c ?? 0;
-    drawCandles(document.getElementById("macroDetailChart"), rows, macroN, decimalsFor(SERIES[key], last));
+    drawCandles(document.getElementById("macroDetailChart"), rows, macroN, decimalsFor(SERIES[macroSel], last));
   } catch (e) {
     errEl.textContent = "일봉을 불러오지 못했습니다";
   }
@@ -1877,17 +1894,36 @@ document.querySelectorAll(".macro-card").forEach((card) => {
   card.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggle(); } });
 });
 document.getElementById("macroDetailClose").addEventListener("click", () => { macroSel = null; renderMacroDetail(); });
-document.querySelectorAll(".macro-periods .mv-tab").forEach((b) => b.addEventListener("click", () => {
+document.querySelectorAll("[data-bond]").forEach((b) => b.addEventListener("click", () => { macroBond = b.dataset.bond; renderMacroDetail(); }));
+document.querySelectorAll(".macro-periods .mv-tab[data-n]").forEach((b) => b.addEventListener("click", () => {
   macroN = +b.dataset.n;
   try { localStorage.setItem("macroDailyN", String(macroN)); } catch (e) { /* ignore */ }
   renderMacroDetail();
 }));
+
+// 미국채 2년물: 국채 카드의 둘째 줄. 표시만 하고 신호등·매크로 점수(SERIES/WEIGHTS)에는 넣지 않는다.
+async function updateUs2y() {
+  const priceEl = document.getElementById("us2yPrice"), changeEl = document.getElementById("us2yChange");
+  try {
+    const q = await fetchJson("/api/us2y");
+    const diff = q.price - q.prevClose;
+    const dir = diff > 0.0005 ? "up" : diff < -0.0005 ? "down" : "flat";
+    priceEl.textContent = fmtNum(q.price, true);
+    changeEl.className = "change-row " + dir;
+    changeEl.textContent = `${dir === "up" ? "▲ +" : dir === "down" ? "▼ -" : "– "}${Math.abs(diff).toFixed(3)}%p`;
+  } catch (e) {
+    priceEl.textContent = "—";
+    changeEl.className = "change-row flat";
+    changeEl.textContent = "조회 실패";
+  }
+}
 
 async function refreshAll() {
   refreshBtn.disabled = true;
   statusText.textContent = "갱신 중...";
   const keys = Object.keys(SERIES);
   const [results, flowSignal] = await Promise.all([Promise.all(keys.map(updateCard)), updateKospiFlowTrend()]);
+  updateUs2y();
   updateMarketTradingValue();
   updateMarketBreadth();
   updateDown20();
