@@ -270,10 +270,10 @@
   .macro-card.sel { border-color: var(--accent); }
   .macro-more { color: var(--sub); font-weight: 400; }
   .macro-detail { grid-column: 1 / -1; }
-  .us2y-row { display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 6px; margin-top: 8px; padding-top: 7px; border-top: 1px solid var(--border); font-size: 13px; font-variant-numeric: tabular-nums; }
-  .us2y-row .us2y-name { color: var(--sub); }
-  .us2y-row .change-row { font-size: 11.5px; gap: 4px; }
-  .macro-bond[hidden] { display: none; }
+  .sub-row { display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 6px; margin-top: 8px; padding-top: 7px; border-top: 1px solid var(--border); font-size: 13px; font-variant-numeric: tabular-nums; }
+  .sub-row .sub-name { color: var(--sub); }
+  .sub-row .change-row { font-size: 11.5px; gap: 4px; }
+  .macro-subtabs[hidden] { display: none; }
   .watch-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; font-size: 13px; color: var(--sub); }
   .watch-chip { display: inline-flex; align-items: center; gap: 4px; padding: 4px 6px 4px 10px; border: 1px solid var(--border); border-radius: 999px; color: var(--text); }
   .watch-chip button { all: unset; cursor: pointer; color: var(--sub); font-size: 11px; padding: 0 4px; }
@@ -395,7 +395,7 @@
       </div>
       <div class="price loading" id="tnxPrice">—</div>
       <div class="change-row flat" id="tnxChange"><span>불러오는 중</span></div>
-      <div class="us2y-row"><span class="us2y-name">2년</span><b id="us2yPrice">—</b><span class="change-row flat" id="us2yChange"></span></div>
+      <div class="sub-row"><span class="sub-name">2년</span><b id="us2yPrice">—</b><span class="change-row flat" id="us2yChange"></span></div>
       <canvas id="tnxChart"></canvas>
       <div class="meta-row">
         <span id="tnxUpdated">-</span>
@@ -411,6 +411,7 @@
       </div>
       <div class="price loading" id="wtiPrice">—</div>
       <div class="change-row flat" id="wtiChange"><span>불러오는 중</span></div>
+      <div class="sub-row"><span class="sub-name">원/달러</span><b id="usdkrwPrice">—</b><span class="change-row flat" id="usdkrwChange"></span></div>
       <canvas id="wtiChart"></canvas>
       <div class="meta-row">
         <span id="wtiUpdated">-</span>
@@ -426,6 +427,7 @@
       </div>
       <div class="price loading" id="ndqPrice">—</div>
       <div class="change-row flat" id="ndqChange"><span>불러오는 중</span></div>
+      <div class="sub-row"><span class="sub-name">VIX</span><b id="vixPrice">—</b><span class="change-row flat" id="vixChange"></span></div>
       <canvas id="ndqChart"></canvas>
       <div class="meta-row">
         <span id="ndqUpdated">-</span>
@@ -451,8 +453,8 @@
 
     <div class="card macro-detail" id="macroDetail" hidden>
       <div class="card-head"><div class="label" id="macroDetailTitle">-</div><button class="collapse-btn" id="macroDetailClose" aria-label="일봉 닫기">✕</button></div>
-      <div class="mv-tabs macro-periods macro-bond" id="macroBondTabs" role="tablist" hidden>
-        <button class="mv-tab" data-bond="tnx">10년</button><button class="mv-tab" data-bond="us2y">2년</button>
+      <div class="mv-tabs macro-periods macro-subtabs" id="macroSubTabs" role="tablist" hidden>
+        <button class="mv-tab" data-sub="0"></button><button class="mv-tab" data-sub="1"></button>
       </div>
       <div class="mv-tabs macro-periods" role="tablist">
         <button class="mv-tab" data-n="21">1개월</button><button class="mv-tab" data-n="63">3개월</button><button class="mv-tab" data-n="126">6개월</button><button class="mv-tab" data-n="252">1년</button>
@@ -1799,21 +1801,33 @@ async function updateMdd() {
 const macroDaily = {};
 let macroSel = null;
 let macroN = 126;
-let macroBond = "tnx";   // 국채 카드 일봉에서 고른 만기(tnx=10년, us2y=2년)
+// 매크로 카드 둘째 줄 지표. 표시만 하고 신호등·매크로 점수(SERIES/WEIGHTS)에는 넣지 않는다. tabs: 일봉 패널의 선택 버튼 이름
+const SUBS = {
+  tnx: { key: "us2y", title: "미국채 2년", tabs: ["10년", "2년"], isYield: true, decimals: 3 },
+  wti: { key: "usdkrw", symbol: "KRW=X", title: "원/달러 환율", tabs: ["WTI", "원/달러"], decimals: 2, unit: "원", fixClose: true },
+  ndq: { key: "vix", symbol: "^VIX", title: "VIX", tabs: ["나스닥 선물", "VIX"], decimals: 2 },
+};
+let macroSub = false;   // 일봉 패널에서 둘째 줄 지표를 보고 있는지
 try { const n = +localStorage.getItem("macroDailyN"); if ([21, 63, 126, 252].includes(n)) macroN = n; } catch (e) { /* ignore */ }
 
 async function loadMacroDaily(key) {
   const c = macroDaily[key];
   if (c && Date.now() - c.t < 10 * 60 * 1000) return c.rows;
+  const sub = Object.values(SUBS).find((s) => s.key === key);
   if (key === "us2y") {
     const { rows } = await fetchJson("/api/us2y?daily=1");
     macroDaily[key] = { t: Date.now(), rows };
     return rows;
   }
-  const r = await fetchSeries(SERIES[key].symbol, { range: "2y", interval: "1d" });
+  const r = await fetchSeries((sub || SERIES[key]).symbol, { range: "2y", interval: "1d" });
   const q = r.indicators?.quote?.[0] || {};
   const rows = (r.timestamp || []).map((t, i) => ({ t, o: q.open?.[i], h: q.high?.[i], l: q.low?.[i], c: q.close?.[i] }))
     .filter((x) => [x.o, x.h, x.l, x.c].every((v) => v != null));
+  // 야후 환율 일봉은 지난 날의 종가가 그날 시가 근처 값으로 잘못 온다. 환율은 끊김 없이 거래되므로 다음 날 시가를 종가로 쓴다.
+  if (sub?.fixClose) rows.forEach((x, i) => {
+    if (i + 1 < rows.length) x.c = rows[i + 1].o;
+    x.h = Math.max(x.h, x.c); x.l = Math.min(x.l, x.c);
+  });
   macroDaily[key] = { t: Date.now(), rows };
   return rows;
 }
@@ -1867,12 +1881,16 @@ async function renderMacroDetail() {
   document.querySelectorAll(".macro-card").forEach((c) => c.classList.toggle("sel", c.dataset.key === macroSel));
   panel.hidden = !macroSel;
   if (!macroSel) return;
-  const isBond = macroSel === "tnx";
-  const key = isBond ? macroBond : macroSel;
+  const sub = SUBS[macroSel];
+  const showSub = !!sub && macroSub;
+  const key = showSub ? sub.key : macroSel;
   const card = document.querySelector(`.macro-card[data-key="${macroSel}"]`);
-  document.getElementById("macroDetailTitle").textContent = (key === "us2y" ? "미국채 2년" : card.querySelector(".label").firstChild.textContent.trim()) + " 일봉";
-  document.getElementById("macroBondTabs").hidden = !isBond;
-  panel.querySelectorAll("[data-bond]").forEach((b) => b.classList.toggle("active", b.dataset.bond === macroBond));
+  document.getElementById("macroDetailTitle").textContent = (showSub ? sub.title : card.querySelector(".label").firstChild.textContent.trim()) + " 일봉";
+  document.getElementById("macroSubTabs").hidden = !sub;
+  panel.querySelectorAll("[data-sub]").forEach((b, i) => {
+    b.textContent = sub ? sub.tabs[i] : "";
+    b.classList.toggle("active", (i === 1) === showSub);
+  });
   panel.querySelectorAll(".macro-periods .mv-tab[data-n]").forEach((b) => b.classList.toggle("active", +b.dataset.n === macroN));
   document.getElementById("macroDetailLegend").innerHTML =
     [["5일", "--ma5"], ["20일", "--ma20"], ["60일", "--ma60"]].map(([t, v]) => `<span><i class="dot" style="background:${cssVar(v)}"></i>${t}</span>`).join("");
@@ -1880,37 +1898,44 @@ async function renderMacroDetail() {
   errEl.textContent = "";
   try {
     const rows = await loadMacroDaily(key);
-    if (!macroSel || (macroSel === "tnx" ? macroBond : macroSel) !== key) return;
+    if (!macroSel || (SUBS[macroSel] && macroSub ? SUBS[macroSel].key : macroSel) !== key) return;
     const last = rows[rows.length - 1]?.c ?? 0;
-    drawCandles(document.getElementById("macroDetailChart"), rows, macroN, decimalsFor(SERIES[macroSel], last));
+    drawCandles(document.getElementById("macroDetailChart"), rows, macroN, decimalsFor(showSub ? sub : SERIES[key], last));
   } catch (e) {
     errEl.textContent = "일봉을 불러오지 못했습니다";
   }
 }
 
 document.querySelectorAll(".macro-card").forEach((card) => {
-  const toggle = () => { macroSel = macroSel === card.dataset.key ? null : card.dataset.key; renderMacroDetail(); };
+  const toggle = () => { macroSel = macroSel === card.dataset.key ? null : card.dataset.key; macroSub = false; renderMacroDetail(); };
   card.addEventListener("click", toggle);
   card.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggle(); } });
 });
 document.getElementById("macroDetailClose").addEventListener("click", () => { macroSel = null; renderMacroDetail(); });
-document.querySelectorAll("[data-bond]").forEach((b) => b.addEventListener("click", () => { macroBond = b.dataset.bond; renderMacroDetail(); }));
+document.querySelectorAll("[data-sub]").forEach((b) => b.addEventListener("click", () => { macroSub = b.dataset.sub === "1"; renderMacroDetail(); }));
 document.querySelectorAll(".macro-periods .mv-tab[data-n]").forEach((b) => b.addEventListener("click", () => {
   macroN = +b.dataset.n;
   try { localStorage.setItem("macroDailyN", String(macroN)); } catch (e) { /* ignore */ }
   renderMacroDetail();
 }));
 
-// 미국채 2년물: 국채 카드의 둘째 줄. 표시만 하고 신호등·매크로 점수(SERIES/WEIGHTS)에는 넣지 않는다.
-async function updateUs2y() {
-  const priceEl = document.getElementById("us2yPrice"), changeEl = document.getElementById("us2yChange");
+// 매크로 카드 둘째 줄(2년물·원/달러·VIX). 점수에는 쓰지 않는다.
+async function updateSub(s) {
+  const priceEl = document.getElementById(s.key + "Price"), changeEl = document.getElementById(s.key + "Change");
   try {
-    const q = await fetchJson("/api/us2y");
-    const diff = q.price - q.prevClose;
+    let price, prev;
+    if (s.symbol) {
+      const { meta } = await fetchSeries(s.symbol);
+      price = meta.regularMarketPrice;
+      prev = meta.previousClose ?? meta.chartPreviousClose;
+    } else {
+      ({ price, prevClose: prev } = await fetchJson("/api/us2y"));
+    }
+    const diff = price - prev;
     const dir = diff > 0.0005 ? "up" : diff < -0.0005 ? "down" : "flat";
-    priceEl.textContent = fmtNum(q.price, true);
+    priceEl.textContent = s.isYield ? fmtNum(price, true) : fmtNum(price, false, s.decimals, "") + (s.unit || "");
     changeEl.className = "change-row " + dir;
-    changeEl.textContent = `${dir === "up" ? "▲ +" : dir === "down" ? "▼ -" : "– "}${Math.abs(diff).toFixed(3)}%p`;
+    changeEl.textContent = `${dir === "up" ? "▲ +" : dir === "down" ? "▼ -" : "– "}${Math.abs(diff).toFixed(s.decimals)}${s.isYield ? "%p" : ""}`;
   } catch (e) {
     priceEl.textContent = "—";
     changeEl.className = "change-row flat";
@@ -1923,7 +1948,7 @@ async function refreshAll() {
   statusText.textContent = "갱신 중...";
   const keys = Object.keys(SERIES);
   const [results, flowSignal] = await Promise.all([Promise.all(keys.map(updateCard)), updateKospiFlowTrend()]);
-  updateUs2y();
+  Object.values(SUBS).forEach(updateSub);
   updateMarketTradingValue();
   updateMarketBreadth();
   updateDown20();
@@ -2449,8 +2474,6 @@ setInterval(() => {
 // ── 미국 일정 띠: 종가베팅은 오늘 종가에 사서 다음 거래일 아침까지 들고 가므로, 그 사이(오늘 15시 ~ 다음 거래일 09시)에
 //    나오는 미국 발표를 '오늘 밤'으로 크게, 2주 안의 나머지는 작게 보여 준다. 시간은 서버가 한국 시간으로 바꿔 준다.
 const UE_DAYS = ["일", "월", "화", "수", "목", "금", "토"];
-// D-n 셈에서 빼는 국내 휴장일(확실한 것만. 설·추석 등은 해마다 추가)
-const UE_KR_HOLIDAYS = new Set(["2026-12-25", "2026-12-31", "2027-01-01", "2027-03-01"]);
 function ueParse(s) { const [d, t] = s.split("T"); const [y, m, dd] = d.split("-").map(Number); const [hh, mi] = t.split(":").map(Number); return new Date(y, m - 1, dd, hh, mi); }
 function ueFmt(dt) { return `${dt.getMonth() + 1}/${dt.getDate()}(${UE_DAYS[dt.getDay()]}) ${String(dt.getHours()).padStart(2, "0")}:${String(dt.getMinutes()).padStart(2, "0")}`; }
 function ueEsc(t) { return String(t).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
@@ -2475,25 +2498,15 @@ async function loadUsEvents() {
       else if (t > now && t <= weekEnd) week.push({ ...e, t });
     }
     const label = now.getHours() < 9 ? "어젯밤~오늘 아침" : (base.getDay() === 5 ? "이번 주말 보유 중" : "오늘 밤");
-    // D-n: 그 발표를 안고 가는 종가(그 발표 직전 거래일 15시 종가)까지 남은 거래일 수. D-day = 오늘 종가 들고 가면 맞는 발표.
-    const ueDay = dt => { const d = new Date(dt.getFullYear(), dt.getMonth(), dt.getDate()); return d; };
-    const ueKey = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-    const ueTrading = d => d.getDay() !== 0 && d.getDay() !== 6 && !UE_KR_HOLIDAYS.has(ueKey(d));
-    const ueDN = t => {
-      const close = ueDay(t);                                  // 발표 직전 15시 종가가 있는 거래일
-      if (t.getHours() < 15) close.setDate(close.getDate() - 1);
-      while (!ueTrading(close)) close.setDate(close.getDate() - 1);
-      const b = ueDay(base); let n = 0;
-      for (const d = new Date(b); d < close; d.setDate(d.getDate() + 1)) if (ueTrading(d)) n++;
-      return n;
-    };
-    const ueRow = (e, done) => {
+    // D-n: 오늘 날짜에서 발표 날짜(한국 시간)까지 남은 달력 일수. 주말·휴장일도 센다(수요일에 금요일 일정 = D-2).
+    const ueDN = t => Math.round((Date.UTC(t.getFullYear(), t.getMonth(), t.getDate()) - Date.UTC(now.getFullYear(), now.getMonth(), now.getDate())) / 86400000);
+    const ueRow = (e, done, hot) => {
       const n = ueDN(e.t);
-      const badge = done ? `<span class="ue-d done">발표됨</span>` : `<span class="ue-d${n === 0 ? " d0" : ""}">${n === 0 ? "D-day" : "D-" + n}</span>`;
+      const badge = done ? `<span class="ue-d done">발표됨</span>` : `<span class="ue-d${hot || n === 0 ? " d0" : ""}">${n === 0 ? "D-day" : "D-" + n}</span>`;
       return `<div class="ue-item${e.imp >= 2 ? " ue-big" : ""}${done ? " ue-done" : ""}" title="${ueEsc(e.et)}">${badge}<span class="ue-when">${e.allday ? ueFmt(e.t).split(" ")[0] + " 종일" : ueFmt(e.t)}</span><span class="ue-title">${ueEsc(e.title)}</span></div>`;
     };
     document.getElementById("usEventsHead").textContent = night.length ? `🔴 주식 주요 일정 · ${label} 발표 있음` : "📅 주식 주요 일정 (2주, 한국 시간)";
-    document.getElementById("usEventsNight").innerHTML = night.map(e => ueRow(e, e.t <= now)).join("");
+    document.getElementById("usEventsNight").innerHTML = night.map(e => ueRow(e, e.t <= now, true)).join("");
     document.getElementById("usEventsWeek").innerHTML = week.length
       ? week.map(e => ueRow(e, false)).join("")
       : (night.length ? "" : `<div class="ue-none">2주 안에 일정 없음</div>`);
