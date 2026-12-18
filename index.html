@@ -783,6 +783,18 @@
     <div class="watch-chips" id="watchlistBody">불러오는 중</div>
   </div>
 
+  <div class="section-head">
+    <h2 class="section-title">N형 돌파 감시 종목</h2>
+  </div>
+  <div class="card">
+    <div class="stock-search-row">
+      <input type="text" id="nbreakInput" placeholder="예: 삼성전자" />
+      <button class="refresh-btn" id="nbreakAddBtn">추가</button>
+    </div>
+    <div class="error-msg" id="nbreakError"></div>
+    <div class="watch-chips" id="nbreakBody">불러오는 중</div>
+  </div>
+
   <footer>
     데이터 출처: Yahoo Finance(미국 지수·원자재·코인, 실시간 또는 최대 15~20분 지연 시세), 네이버 금융(코스피, 실시간).
     브라우저가 각 API를 직접 호출하면 CORS 정책에 막히기 때문에, 같은 폴더의 <code>server.py</code>가 로컬 프록시 역할을 합니다.
@@ -1397,6 +1409,67 @@ async function handleWatchlistAdd() {
     await fetchJson(`/api/watchlist/add?code=${items[0].code}`);
     input.value = "";
     await loadWatchlist();
+  } catch (e) {
+    errorEl.textContent = "추가 중 오류: " + e.message;
+    errorEl.classList.add("show");
+  } finally {
+    addBtn.disabled = false;
+  }
+}
+
+function nbreakStatusText(st) {
+  if (!st) return "";
+  if (st.breakout) { const t = st.breakout.start; return ` · 돌파 ${t.slice(0, 2)}:${t.slice(2)}`; }
+  if (st.ok) return ` · 고점 ${Math.round(st.peak).toLocaleString()} 대기`;
+  return st.reason === "오전 고점이 시가 이하" || st.reason === "09:00~09:30에 더 높은 고가가 있음" ? " · 오늘 해당 없음" : "";
+}
+
+async function loadNbreak() {
+  const bodyEl = document.getElementById("nbreakBody");
+  try {
+    const data = await fetchJson("/api/nbreak/watch");
+    const items = data.items || [];
+    if (!items.length) {
+      bodyEl.textContent = "감시 중인 종목이 없습니다";
+      return;
+    }
+    bodyEl.innerHTML = items.map((it) =>
+      `<span class="watch-chip" title="${it.code}">${it.name}${nbreakStatusText(it.status)}<button class="nbreak-remove-btn" data-code="${it.code}" aria-label="${it.name} 감시 해제">✕</button></span>`).join("");
+    bodyEl.querySelectorAll(".nbreak-remove-btn").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        btn.disabled = true;
+        try {
+          await fetchJson(`/api/nbreak/remove?code=${encodeURIComponent(btn.dataset.code)}`);
+          await loadNbreak();
+        } catch (e) {
+          btn.disabled = false;
+        }
+      });
+    });
+  } catch (e) {
+    bodyEl.textContent = "감시 종목을 불러오지 못했습니다";
+  }
+}
+
+async function handleNbreakAdd() {
+  const input = document.getElementById("nbreakInput");
+  const errorEl = document.getElementById("nbreakError");
+  const addBtn = document.getElementById("nbreakAddBtn");
+  const q = input.value.trim();
+  if (!q) return;
+  errorEl.classList.remove("show");
+  addBtn.disabled = true;
+  try {
+    const search = await fetchJson(`/api/stock/search?q=${encodeURIComponent(q)}`);
+    const items = search.items || [];
+    if (!items.length) {
+      errorEl.textContent = "검색 결과가 없습니다.";
+      errorEl.classList.add("show");
+      return;
+    }
+    await fetchJson(`/api/nbreak/add?code=${items[0].code}`);
+    input.value = "";
+    await loadNbreak();
   } catch (e) {
     errorEl.textContent = "추가 중 오류: " + e.message;
     errorEl.classList.add("show");
@@ -2443,6 +2516,11 @@ document.getElementById("watchlistInput").addEventListener("keydown", (e) => {
   if (e.key === "Enter") handleWatchlistAdd();
 });
 loadWatchlist();
+document.getElementById("nbreakAddBtn").addEventListener("click", handleNbreakAdd);
+document.getElementById("nbreakInput").addEventListener("keydown", (e) => {
+  if (e.key === "Enter") handleNbreakAdd();
+});
+loadNbreak();
 
 // 거래대금 7일 표의 코스피/코스닥 탭만(MDD 탭·매크로 일봉 기간 버튼은 각자 따로 처리)
 const MV_TAB_SEL = ".mv-tab[data-market]:not(.mdd-tab)";

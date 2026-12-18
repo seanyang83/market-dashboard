@@ -20,6 +20,7 @@ import leader
 import alignscan
 import regime
 import rsirule
+import nbreak
 import os
 import re
 import secrets
@@ -2768,6 +2769,14 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             self.handle_rsi_watch_get()
         elif self.path.startswith("/api/ops/rsi-rule"):
             self.handle_ops_rsi_rule()
+        elif self.path.startswith("/api/nbreak/add"):
+            self.handle_nb_watch_add()
+        elif self.path.startswith("/api/nbreak/remove"):
+            self.handle_nb_watch_remove()
+        elif self.path.startswith("/api/nbreak/watch"):
+            self.handle_nb_watch_get()
+        elif self.path.startswith("/api/ops/nbreak"):
+            self.handle_ops_nbreak()
         elif self.path.startswith("/api/watchlist/add"):
             self.handle_watchlist_add()
         elif self.path.startswith("/api/watchlist/remove"):
@@ -3813,6 +3822,41 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                 send_telegram_message(text)
                 sent = True
             self.send_json(200, {"cur": cur, "events": events, "text": text, "sent": sent})
+        except Exception as e:
+            self.send_json(502, {"error": str(e)})
+
+    def handle_nb_watch_get(self):
+        items = []
+        for code in get_nb_watch_codes():
+            try:
+                name = _local_get(f"/api/stock/quote?code={code}").get("name") or code
+            except Exception:
+                name = code
+            st = _nb_status.get(code)
+            items.append({"code": code, "name": name, "status": st[1] if st else None})
+        self.send_json(200, {"items": items})
+
+    def handle_nb_watch_add(self):
+        code = self.require_stock_code()
+        if code:
+            self.send_json(200, {"ok": True, "codes": add_nb_watch_code(code)})
+
+    def handle_nb_watch_remove(self):
+        code = self.require_stock_code()
+        if code:
+            self.send_json(200, {"ok": True, "codes": remove_nb_watch_code(code)})
+
+    def handle_ops_nbreak(self):
+        # 점검용: 특정 날짜(asof=YYYYMMDD) 판정. 텔레 발송은 하지 않는다.
+        if not TELEGRAM_SUMMARY_KEY or self.query_param("key") != TELEGRAM_SUMMARY_KEY:
+            self.send_json(403, {"error": "forbidden"})
+            return
+        code = self.require_stock_code()
+        if not code:
+            return
+        try:
+            asof = self.query_param("asof") or _kst_now().strftime("%Y%m%d")
+            self.send_json(200, nb_evaluate(code, asof))
         except Exception as e:
             self.send_json(502, {"error": str(e)})
 
@@ -4939,6 +4983,96 @@ def check_ma_proximity_alert():
     return {"sent": True, "text": text, "detail": detail}
 
 
+# --- N형 돌파 알림 (3분봉, 2026-12-18 사용자 요청) ---
+# 일봉상 하락하던 종목이 돌아서는 날, 3분봉에서 오전에 빠졌다가 09:30~10:00에 반등 고점을 만들고
+# 다시 빠진 뒤 그 고점을 넘는 모양(N형 돌파)을 잡는다. 판정은 nbreak.py.
+# 감시 종목은 5일선 감시처럼 종베 페이지에서 넣고 빼며 Render 환경변수(TELEGRAM_NBREAK_WATCH_CODES)에 써둔다.
+# 3분봉이 마감될 때마다(+20초) KRX(J) 1분봉을 받아 판정하고, 종목마다 하루 한 번 보낸다.
+# 재시작으로 '보냄' 기록이 사라져도 중복이 안 나게, 돌파 봉이 최근 6분 안에 마감된 경우에만 보낸다.
+_nb_watch_lock = threading.Lock()
+_nb_watch_codes = [c.strip() for c in os.environ.get("TELEGRAM_NBREAK_WATCH_CODES", "").split(",") if c.strip()]
+_nb_sent = set()             # (YYYYMMDD, code)
+_nb_status = {}              # {code: (ts, result)} 화면 표시용
+NB_FRESH_MIN = 6
+
+
+def get_nb_watch_codes():
+    with _nb_watch_lock:
+        return list(_nb_watch_codes)
+
+
+def add_nb_watch_code(code):
+    with _nb_watch_lock:
+        if code not in _nb_watch_codes:
+            _nb_watch_codes.append(code)
+        codes = list(_nb_watch_codes)
+    _render_set_env_var("TELEGRAM_NBREAK_WATCH_CODES", ",".join(codes))
+    return codes
+
+
+def remove_nb_watch_code(code):
+    with _nb_watch_lock:
+        if code in _nb_watch_codes:
+            _nb_watch_codes.remove(code)
+        codes = list(_nb_watch_codes)
+    _nb_status.pop(code, None)
+    _render_set_env_var("TELEGRAM_NBREAK_WATCH_CODES", ",".join(codes))
+    return codes
+
+
+def nb_evaluate(code, date, now_hhmm=None):
+    rows = _fetch_day_minutes(code, date, mkt="J")
+    return nbreak.evaluate(rows, now_hhmm)
+
+
+def check_nbreak_alerts(now=None):
+    now = now or _kst_now()
+    mins = now.hour * 60 + now.minute
+    if now.weekday() >= 5 or not (10 * 60 + 3 <= mins <= 15 * 60 + 21) or not is_krx_trading_day():
+        return {"checked": False}
+    date = now.strftime("%Y%m%d")
+    now_hhmm = now.strftime("%H%M")
+    sent = []
+    for code in get_nb_watch_codes():
+        if (date, code) in _nb_sent:
+            continue
+        try:
+            res = nb_evaluate(code, date, now_hhmm)
+            _nb_status[code] = (time.time(), res)
+            b = res.get("breakout")
+            if not b:
+                continue
+            bar_end = int(b["start"][:2]) * 60 + int(b["start"][2:]) + 3
+            _nb_sent.add((date, code))
+            if mins - bar_end > NB_FRESH_MIN:
+                continue          # 재시작 전에 이미 지나간 돌파 - 보내지 않는다
+            try:
+                name = _local_get(f"/api/stock/quote?code={code}").get("name") or code
+            except Exception:
+                name = code
+            send_telegram_message(nbreak.format_message(name, code, res, now.strftime("%m/%d")))
+            sent.append(code)
+        except Exception as e:
+            print(f"nbreak check failed for {code}: {e}")
+    return {"checked": True, "sent": sent}
+
+
+def _nbreak_scheduler():
+    last = None
+    while True:
+        try:
+            now = _kst_now()
+            mins = now.hour * 60 + now.minute
+            # 3분봉 마감(09:00 기준 3분 단위) 뒤 20초가 지나면 한 번
+            key = (now.strftime("%Y%m%d"), (mins - 540) // 3)
+            if now.second >= 20 and key != last and TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID and get_nb_watch_codes():
+                last = key
+                check_nbreak_alerts(now)
+        except Exception as e:
+            print(f"nbreak scheduler error: {e}")
+        time.sleep(10)
+
+
 # 신호등별 가중치(%) - 합계 각각 100. index.html의 WEIGHTS와 반드시 같은 값으로
 # 유지할 것(화면과 텔레그램의 매크로/종목 체크 %가 어긋나지 않게).
 SCORE_WEIGHTS = {
@@ -5664,6 +5798,7 @@ if __name__ == "__main__":
     # threading.Thread(target=_rsi_scheduler, daemon=True).start()   # ← 다시 켜려면 주석 해제
     threading.Thread(target=_summary_scheduler, daemon=True).start()
     threading.Thread(target=_alert_scheduler, daemon=True).start()
+    threading.Thread(target=_nbreak_scheduler, daemon=True).start()
     threading.Thread(target=_regime_scheduler, daemon=True).start()
     threading.Thread(target=_breadth_scheduler, daemon=True).start()
     threading.Thread(target=_align_scheduler, daemon=True).start()
