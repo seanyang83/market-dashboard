@@ -1421,7 +1421,7 @@ function nbreakStatusText(st) {
   if (!st) return "";
   if (st.breakout) { const t = st.breakout.start; return ` · 돌파 ${t.slice(0, 2)}:${t.slice(2)}`; }
   if (st.ok) return ` · 고점 ${Math.round(st.peak).toLocaleString()} 대기`;
-  return st.reason === "오전 고점이 시가 이하" || st.reason === "09:00~09:30에 더 높은 고가가 있음" ? " · 오늘 해당 없음" : "";
+  return st.reason === "오전 고점이 시가 이하" ? " · 오늘 해당 없음" : "";
 }
 
 async function loadNbreak() {
