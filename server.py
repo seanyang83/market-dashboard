@@ -1449,6 +1449,7 @@ def us2y_quote():
 
 
 _vkospi_cache = {}
+_VK_KST = timezone(timedelta(hours=9))
 
 
 def vkospi_quote():
@@ -1465,6 +1466,36 @@ def vkospi_quote():
     vrss = abs(float(o.get("bstp_nmix_prdy_vrss") or 0)) * (-1 if o.get("prdy_vrss_sign") in ("4", "5") else 1)
     out = {"price": price, "prevClose": round(price - vrss, 4)}
     _vkospi_cache["quote"] = (time.time(), out)
+    return out
+
+
+def vkospi_daily():
+    """VKOSPI 일봉(오래된 순) [{t,o,h,l,c}]. 한투 업종 기간별 시세(FHKUP03500100)는 한 번에 100개까지라 날짜를 거슬러 4번 받는다. 10분 캐시."""
+    hit = _vkospi_cache.get("daily")
+    if hit and time.time() - hit[0] < 600:
+        return hit[1]
+    rows, end = {}, datetime.now(_VK_KST).date()
+    for _ in range(4):
+        data = kis_get("/uapi/domestic-stock/v1/quotations/inquire-daily-indexchartprice", "FHKUP03500100",
+                       {"FID_COND_MRKT_DIV_CODE": "U", "FID_INPUT_ISCD": "0503", "FID_PERIOD_DIV_CODE": "D",
+                        "FID_INPUT_DATE_1": (end - timedelta(days=140)).strftime("%Y%m%d"), "FID_INPUT_DATE_2": end.strftime("%Y%m%d")})
+        got = [r for r in (data.get("output2") or []) if r.get("stck_bsop_date")]
+        if not got:
+            break
+        for r in got:
+            d = r["stck_bsop_date"]
+            try:
+                c = float(r["bstp_nmix_prpr"])
+                rows[d] = {"t": int(datetime.strptime(d + " 15:30", "%Y%m%d %H:%M").replace(tzinfo=_VK_KST).timestamp()),
+                           "o": float(r.get("bstp_nmix_oprc") or c) or c, "h": float(r.get("bstp_nmix_hgpr") or c) or c,
+                           "l": float(r.get("bstp_nmix_lwpr") or c) or c, "c": c}
+            except (TypeError, ValueError):
+                continue
+        end = datetime.strptime(min(r["stck_bsop_date"] for r in got), "%Y%m%d").date() - timedelta(days=1)
+    if not rows:
+        raise ValueError("VKOSPI 일봉 없음")
+    out = [rows[k] for k in sorted(rows)]
+    _vkospi_cache["daily"] = (time.time(), out)
     return out
 
 
@@ -2755,7 +2786,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             self.handle_us2y()
         elif urllib.parse.urlparse(self.path).path == "/api/vkospi":
             try:
-                self.send_json(200, vkospi_quote())
+                daily = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get("daily")
+                self.send_json(200, {"rows": vkospi_daily()} if daily else vkospi_quote())
             except Exception as e:
                 self.send_json(502, {"error": str(e)[:200]})
         elif self.path.startswith("/api/kospi/quote"):
