@@ -1448,6 +1448,26 @@ def us2y_quote():
     return out
 
 
+_vkospi_cache = {}
+
+
+def vkospi_quote():
+    """VKOSPI(코스피200 변동성지수) 현재 값. 한투 업종 현재지수, 업종코드 0503(한투 idxcode.mst). 표시만 한다. 20초 캐시."""
+    hit = _vkospi_cache.get("quote")
+    if hit and time.time() - hit[0] < 20:
+        return hit[1]
+    data = kis_get("/uapi/domestic-stock/v1/quotations/inquire-index-price", "FHPUP02100000",
+                   {"FID_COND_MRKT_DIV_CODE": "U", "FID_INPUT_ISCD": "0503"})
+    o = data.get("output") or {}
+    price = float(o.get("bstp_nmix_prpr") or 0)
+    if price <= 0:
+        raise ValueError(f"VKOSPI 값 없음: {data.get('msg1')}")
+    vrss = abs(float(o.get("bstp_nmix_prdy_vrss") or 0)) * (-1 if o.get("prdy_vrss_sign") in ("4", "5") else 1)
+    out = {"price": price, "prevClose": round(price - vrss, 4)}
+    _vkospi_cache["quote"] = (time.time(), out)
+    return out
+
+
 def us2y_daily():
     """미국채 2년물 일봉(오래된 순) [{t,o,h,l,c}]. 네이버는 한 번에 60개까지라 6쪽(약 1년 5개월)을 받는다. 10분 캐시."""
     hit = _us2y_cache.get("daily")
@@ -2733,6 +2753,11 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             self.handle_quote()
         elif urllib.parse.urlparse(self.path).path == "/api/us2y":
             self.handle_us2y()
+        elif urllib.parse.urlparse(self.path).path == "/api/vkospi":
+            try:
+                self.send_json(200, vkospi_quote())
+            except Exception as e:
+                self.send_json(502, {"error": str(e)[:200]})
         elif self.path.startswith("/api/kospi/quote"):
             self.handle_kospi_quote()
         elif self.path.startswith("/api/kospi/history"):

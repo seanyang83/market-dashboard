@@ -473,6 +473,7 @@
         <div class="change-row flat" id="kospiChange"><span>불러오는 중</span></div>
         <span class="dot-wrap"><span class="weight" data-w="macro.kospiDir"></span><span class="signal-dot" id="kospiSignal"></span></span>
       </div>
+      <div class="sub-row"><span class="sub-name">VKOSPI</span><b id="vkospiPrice">—</b><span class="change-row flat" id="vkospiChange"></span></div>
       <div class="ma-badges">
         <span class="badge flat" id="kospiMa5Badge">확인 중</span>
         <span class="badge up" id="kospiReboundBadge" hidden>이평선 반등</span>
@@ -1880,6 +1881,8 @@ const SUBS = {
   wti: { key: "usdkrw", symbol: "KRW=X", title: "원/달러 환율", tabs: ["WTI", "원/달러"], decimals: 2, unit: "원", fixClose: true },
   ndq: { key: "vix", symbol: "^VIX", title: "VIX", tabs: ["나스닥 선물", "VIX"], decimals: 2 },
 };
+// 코스피 카드 둘째 줄 VKOSPI(한투 업종코드 0503). 표시만, 일봉 패널 없음.
+const VKOSPI_SUB = { key: "vkospi", api: "/api/vkospi", decimals: 2 };
 let macroSub = false;   // 일봉 패널에서 둘째 줄 지표를 보고 있는지
 try { const n = +localStorage.getItem("macroDailyN"); if ([21, 63, 126, 252].includes(n)) macroN = n; } catch (e) { /* ignore */ }
 
@@ -2002,7 +2005,7 @@ async function updateSub(s) {
       price = meta.regularMarketPrice;
       prev = meta.previousClose ?? meta.chartPreviousClose;
     } else {
-      ({ price, prevClose: prev } = await fetchJson("/api/us2y"));
+      ({ price, prevClose: prev } = await fetchJson(s.api || "/api/us2y"));
     }
     const diff = price - prev;
     const dir = diff > 0.0005 ? "up" : diff < -0.0005 ? "down" : "flat";
@@ -2022,6 +2025,7 @@ async function refreshAll() {
   const keys = Object.keys(SERIES);
   const [results, flowSignal] = await Promise.all([Promise.all(keys.map(updateCard)), updateKospiFlowTrend()]);
   Object.values(SUBS).forEach(updateSub);
+  updateSub(VKOSPI_SUB);
   updateMarketTradingValue();
   updateMarketBreadth();
   updateDown20();
