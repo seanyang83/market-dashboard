@@ -1900,8 +1900,10 @@ async function loadMacroDaily(key) {
   }
   const r = await fetchSeries((sub || SERIES[key]).symbol, { range: "2y", interval: "1d" });
   const q = r.indicators?.quote?.[0] || {};
+  // 야후 선물(CL=F·NQ=F)은 장 초반 오늘 봉의 시가·고가·저가를 0으로 준다. 축이 0까지 늘어나므로 현재가로 채워 가로선으로 그린다.
   const rows = (r.timestamp || []).map((t, i) => ({ t, o: q.open?.[i], h: q.high?.[i], l: q.low?.[i], c: q.close?.[i] }))
-    .filter((x) => [x.o, x.h, x.l, x.c].every((v) => v != null));
+    .filter((x) => [x.o, x.h, x.l, x.c].every((v) => v != null) && x.c !== 0)
+    .map((x) => (x.o === 0 || x.h === 0 || x.l === 0 ? { ...x, o: x.c, h: x.c, l: x.c } : x));
   // 야후 환율 일봉은 지난 날의 종가가 그날 시가 근처 값으로 잘못 온다. 환율은 끊김 없이 거래되므로 다음 날 시가를 종가로 쓴다.
   if (sub?.fixClose) rows.forEach((x, i) => {
     if (i + 1 < rows.length) x.c = rows[i + 1].o;
