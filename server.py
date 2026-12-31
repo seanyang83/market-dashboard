@@ -1426,6 +1426,37 @@ CRISIS_RETRACE = 0.5          # 확산분의 50% 이상 되돌리면 "꺾임" (2
 CRISIS_ZIGZAG = 0.15          # 저점/반등 구분: 15% 반등·15% 재하락
 
 
+_fut_daily_cache = {}   # 선물 심볼 -> (ts, [(거래일, 종가)])
+
+
+def _fut_trade_date(ts, gmtoffset):
+    """CME 선물 거래일. 미 동부 18시에 다음 거래일이 시작하므로 6시간을 더한 날짜."""
+    return datetime.fromtimestamp(ts + gmtoffset + 6 * 3600, timezone.utc).date()
+
+
+def _fut_prev_from_rows(rows, session):
+    """rows에서 session 직전 거래일 종가. 그 봉의 종가가 비었거나 너무 오래됐으면 None."""
+    prior = [r for r in rows if r[0] < session]
+    if not prior or not prior[-1][1] or (session - prior[-1][0]).days > 6:
+        return None
+    return round(prior[-1][1], 4)
+
+
+def futures_prev_close(symbol, meta):
+    """선물(=F) 전일 종가. 야후 meta.previousClose가 새 거래일 초반에 하루 밀려 오는 일이 있어 일봉에서 구한다(§60). 못 구하면 None."""
+    off = meta.get("gmtoffset", -18000)
+    hit = _fut_daily_cache.get(symbol)
+    if not hit or time.time() - hit[0] > 300:
+        url = f"{YAHOO_HOSTS[0]}/v8/finance/chart/{urllib.parse.quote(symbol, safe='')}?range=1mo&interval=1d"
+        req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+        with urllib.request.urlopen(req, timeout=5) as resp:
+            r = json.loads(resp.read())["chart"]["result"][0]
+        rows = [(_fut_trade_date(t, off), c) for t, c in zip(r["timestamp"], r["indicators"]["quote"][0]["close"])]
+        hit = (time.time(), rows)
+        _fut_daily_cache[symbol] = hit
+    return _fut_prev_from_rows(hit[1], _fut_trade_date(meta["regularMarketTime"], off))
+
+
 US2Y_URL = "https://api.stock.naver.com/marketindex/bond/US2YT=RR"
 _us2y_cache = {}   # "quote" | "daily" -> (ts, data)
 
@@ -2980,6 +3011,16 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             try:
                 with urllib.request.urlopen(req, timeout=8) as resp:
                     body = resp.read()
+                if symbol.endswith("=F") and range_ == "1d":
+                    try:
+                        data = json.loads(body)
+                        meta = data["chart"]["result"][0]["meta"]
+                        prev = futures_prev_close(symbol, meta)
+                        if prev:
+                            meta["previousClose"] = prev
+                            body = json.dumps(data).encode()
+                    except Exception as e:  # noqa: BLE001  일봉을 못 받으면 야후 값 그대로
+                        print(f"[quote] {symbol} 전일 종가 보정 실패: {e}", flush=True)
                 self.send_response(200)
                 self.send_header("Content-Type", "application/json")
                 self.end_headers()
